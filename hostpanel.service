@@ -1,0 +1,15 @@
+[Unit]
+Description=HostPanel (Next.js cPanel-like Control Panel)
+After=network.target hestia.service nginx.service mariadb.service
+
+[Service]
+Type=simple
+User=superadmin
+WorkingDirectory=/home/superadmin/panel
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/npm run start -- -H 127.0.0.1 -p 3000
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
