@@ -433,6 +433,79 @@ export default function AdminPage() {
     }
   }
 
+  async function handleExtendHosting(target: string, days = 30) {
+    if (!confirm(`Perpanjang masa aktif hosting akun "${target}" sebesar +${days} hari?`)) {
+      return;
+    }
+    setMessage(null);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: target, extendDays: days }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setMessage({ type: "err", text: data.error || "Gagal memperpanjang masa aktif hosting." });
+        return;
+      }
+      setAccounts((prev) => {
+        const next = prev.map((acc) =>
+          acc.username === target
+            ? {
+                ...acc,
+                hostingExpiresAt: data.hostingExpiresAt,
+                hostingDaysLeft: data.hostingDaysLeft,
+                ...(data.unsuspended ? { suspended: false } : {}),
+              }
+            : acc
+        );
+        setCached("admin_accounts", next);
+        return next;
+      });
+      setMessage({
+        type: "ok",
+        text: `Masa aktif hosting "${target}" diperpanjang +${days} hari (s/d ${new Date(
+          data.hostingExpiresAt
+        ).toLocaleDateString("id-ID")})${
+          data.unsuspended ? " & akun otomatis diaktifkan kembali." : "."
+        }`,
+      });
+    } catch {
+      setMessage({ type: "err", text: "Gangguan jaringan saat memperpanjang hosting." });
+    }
+  }
+
+  async function handleRunAutoSuspend() {
+    if (
+      !confirm(
+        "Cek semua akun klien dan otomatis suspend yang masa aktif hostingnya sudah habis?\n\n(Data file & database klien tetap aman, hanya website yang dinonaktifkan sementara.)"
+      )
+    ) {
+      return;
+    }
+    setMessage(null);
+    try {
+      const res = await fetch("/api/admin/auto-suspend", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        setMessage({ type: "err", text: data.error || "Gagal menjalankan auto-suspend." });
+        return;
+      }
+      const list = Array.isArray(data.suspended) ? data.suspended : [];
+      setMessage({
+        type: "ok",
+        text:
+          list.length > 0
+            ? `Auto-suspend selesai: ${list.length} akun disuspend (${list.join(", ")}).`
+            : `Auto-suspend selesai: tidak ada akun expired yang perlu disuspend (dicek ${data.checked} akun).`,
+      });
+      await loadAll();
+    } catch {
+      setMessage({ type: "err", text: "Gangguan jaringan saat menjalankan auto-suspend." });
+    }
+  }
+
   async function handleDelete(target: string) {
     if (!confirm(`Hapus akun klien "${target}" beserta semua domain dan databasenya?`)) return;
     setDeletingUser(target);
@@ -828,8 +901,16 @@ export default function AdminPage() {
       </section>
 
       <section className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
-        <div className="px-5 py-3 border-b border-slate-100 bg-slate-50/70">
+        <div className="px-5 py-3 border-b border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold text-slate-700">Daftar Akun Klien ({accounts.length})</h2>
+          <button
+            type="button"
+            onClick={() => void handleRunAutoSuspend()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold cursor-pointer"
+          >
+            <Ban className="w-3.5 h-3.5" />
+            Cek Expired &amp; Suspend
+          </button>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">
@@ -838,7 +919,8 @@ export default function AdminPage() {
                 <th className="px-5 py-3">Username</th>
                 <th className="px-5 py-3">Email</th>
                 <th className="px-5 py-3">Domains</th>
-                <th className="px-5 py-3">Databases</th>
+                <th className="px-5 py-3">Hosting Exp</th>
+                <th className="px-5 py-3">Domain Exp</th>
                 <th className="px-5 py-3">Disk</th>
                 <th className="px-5 py-3 text-right">Aksi</th>
               </tr>
@@ -846,12 +928,31 @@ export default function AdminPage() {
             <tbody className="divide-y divide-slate-100">
               {accounts.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-8 text-center text-slate-500">
+                  <td colSpan={7} className="px-5 py-8 text-center text-slate-500">
                     Belum ada akun klien.
                   </td>
                 </tr>
               ) : (
-                accounts.map((a) => (
+                accounts.map((a) => {
+                  const hDays = typeof a.hostingDaysLeft === "number" ? a.hostingDaysLeft : null;
+                  const dDays = typeof a.domainDaysLeft === "number" ? a.domainDaysLeft : null;
+                  const hBadge =
+                    hDays === null
+                      ? "bg-slate-100 text-slate-600"
+                      : hDays <= 0
+                        ? "bg-red-100 text-red-700"
+                        : hDays <= 7
+                          ? "bg-amber-100 text-amber-800"
+                          : "bg-emerald-50 text-emerald-700";
+                  const dBadge =
+                    dDays === null
+                      ? "bg-slate-100 text-slate-600"
+                      : dDays <= 0
+                        ? "bg-red-100 text-red-700"
+                        : dDays <= 30
+                          ? "bg-amber-100 text-amber-800"
+                          : "bg-emerald-50 text-emerald-700";
+                  return (
                   <tr key={a.username} className="hover:bg-slate-50/70">
                     <td className="px-5 py-3">
                       <div className="font-semibold text-slate-800 flex items-center gap-1.5">
@@ -862,10 +963,64 @@ export default function AdminPage() {
                           </span>
                         )}
                       </div>
+                      {a.primaryDomain && (
+                        <div className="text-[11px] text-slate-500">{a.primaryDomain}</div>
+                      )}
                     </td>
                     <td className="px-5 py-3 text-slate-600">{a.email}</td>
                     <td className="px-5 py-3 text-slate-700">{a.webDomains}</td>
-                    <td className="px-5 py-3 text-slate-700">{a.databases}</td>
+                    <td className="px-5 py-3 text-xs whitespace-nowrap">
+                      {a.hostingExpiresAt ? (
+                        <div className="space-y-0.5">
+                          <div className="font-medium text-slate-700">
+                            {new Date(a.hostingExpiresAt).toLocaleDateString("id-ID", {
+                              day: "2-digit",
+                              month: "short",
+                              year: "numeric",
+                            })}
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${hBadge}`}>
+                              {hDays !== null && hDays <= 0 ? "Expired" : hDays !== null ? `${hDays} hr` : "-"}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handleExtendHosting(a.username, 30)}
+                              className="px-1.5 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10px] font-semibold cursor-pointer"
+                              title="Perpanjang masa aktif hosting +30 hari"
+                            >
+                              +30 Hr
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void handleExtendHosting(a.username, 30)}
+                          className="px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10px] font-semibold cursor-pointer"
+                        >
+                          Set +30 Hr
+                        </button>
+                      )}
+                    </td>
+                    <td className="px-5 py-3 text-xs whitespace-nowrap">
+                      {a.domainExpiresAt ? (
+                        <div className="space-y-0.5">
+                          <div className="font-medium text-slate-700">
+                            {new Date(a.domainExpiresAt).toLocaleDateString("id-ID", {
+                              day: "2-digit",
+                              month: "short",
+                              year: "numeric",
+                            })}
+                          </div>
+                          <span className={`inline-block px-1.5 py-0.5 rounded-full text-[10px] font-bold ${dBadge}`}>
+                            {dDays !== null && dDays <= 0 ? "Expired" : dDays !== null ? `${dDays} hr` : "-"}
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">Eksternal</span>
+                      )}
+                    </td>
                     <td className="px-5 py-3 text-slate-600">
                       <div className="flex items-center gap-2">
                         <span className="text-xs whitespace-nowrap">{a.diskUsedMb} MB /</span>
@@ -934,7 +1089,8 @@ export default function AdminPage() {
                       </button>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

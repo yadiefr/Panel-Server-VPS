@@ -4,6 +4,12 @@ import {
   deprovisionDomainFromCloudflare,
   provisionDomainOnCloudflare,
 } from "@/lib/cloudflare";
+import {
+  deleteHostingExpiry,
+  extendHostingDays,
+  getHostingExpiry,
+} from "@/lib/hosting-billing";
+import { isRegistrarConfigured, listResellerDomains } from "@/lib/registrar";
 import { sendTelegramAlert } from "@/lib/telegram";
 import {
   SUPPORTED_PHP_VERSIONS,
@@ -26,7 +32,38 @@ export async function GET() {
   }
   try {
     const accounts = await listClientAccounts();
-    return NextResponse.json({ accounts });
+    const resellerDomains = isRegistrarConfigured()
+      ? await listResellerDomains(1, 200).catch(() => [])
+      : [];
+    const resellerMap = new Map(
+      resellerDomains.map((d) => [d.name.toLowerCase(), d])
+    );
+
+    const enriched = await Promise.all(
+      accounts.map(async (acc) => {
+        const hostingExp = getHostingExpiry(acc.username, acc.createdAt);
+        const doms = await listWebDomains(acc.username).catch(() => []);
+        const primaryDomain = doms[0]?.domain || null;
+        const regMatch = primaryDomain
+          ? resellerMap.get(primaryDomain.toLowerCase())
+          : undefined;
+        const domainExpiresAt = regMatch?.expires_at || null;
+        const domainDaysLeft = domainExpiresAt
+          ? Math.ceil((new Date(domainExpiresAt).getTime() - Date.now()) / 86_400_000)
+          : null;
+
+        return {
+          ...acc,
+          primaryDomain,
+          hostingExpiresAt: hostingExp.expiresAt,
+          hostingDaysLeft: hostingExp.daysLeft,
+          domainExpiresAt,
+          domainDaysLeft,
+        };
+      })
+    );
+
+    return NextResponse.json({ accounts: enriched });
   } catch (err) {
     console.error("List accounts error:", err);
     return NextResponse.json({ error: "Gagal memuat daftar akun klien." }, { status: 500 });
@@ -125,12 +162,13 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
   try {
-    const { username, shell, password, action, diskQuotaMb } = (await req.json()) as {
+    const { username, shell, password, action, diskQuotaMb, extendDays } = (await req.json()) as {
       username?: string;
       shell?: "bash" | "nologin";
       password?: string;
       action?: "suspend" | "unsuspend";
       diskQuotaMb?: number;
+      extendDays?: number;
     };
     const user = (username || "").trim().toLowerCase();
     if (!user || !isValidUsername(user)) {
@@ -154,6 +192,33 @@ export async function PATCH(req: Request) {
       void sendTelegramAlert(`<b>Cloud IF23</b> — Akun <code>${user}</code> diaktifkan kembali.`);
       return NextResponse.json({ ok: true, username: user, suspended: false });
     }
+    if (typeof extendDays === "number" && Number.isFinite(extendDays) && extendDays > 0) {
+      const days = Math.min(365, Math.round(extendDays));
+      const all = await listClientAccounts().catch(() => []);
+      const found = all.find((a) => a.username === user);
+      const updated = extendHostingDays(user, days, found?.createdAt);
+
+      let unsuspended = false;
+      if (found?.suspended) {
+        await unsuspendClientAccount(user).catch(() => {});
+        unsuspended = true;
+        void sendTelegramAlert(
+          `<b>Cloud IF23</b> — Hosting <code>${user}</code> diperpanjang +${days} hari & otomatis diaktifkan kembali.`
+        );
+      }
+
+      const daysLeft = Math.ceil(
+        (new Date(updated.expiresAt).getTime() - Date.now()) / 86_400_000
+      );
+      return NextResponse.json({
+        ok: true,
+        username: user,
+        hostingExpiresAt: updated.expiresAt,
+        hostingDaysLeft: daysLeft,
+        unsuspended,
+      });
+    }
+
     if (typeof diskQuotaMb === "number" && Number.isFinite(diskQuotaMb)) {
       const clamped = Math.max(0, Math.min(102400, Math.round(diskQuotaMb)));
       const applied = await changeClientPackage(user, clamped);
@@ -207,6 +272,7 @@ export async function DELETE(req: Request) {
     }
 
     await deleteClientAccount(user);
+    deleteHostingExpiry(user);
     void sendTelegramAlert(
       `<b>Cloud IF23 — Klien Dihapus</b>\nUser: <code>${user}</code>\nDomain: ${userDomains.length ? userDomains.join(", ") : "-"}`
     );

@@ -516,3 +516,212 @@ export async function deprovisionDomainFromCloudflare(
     };
   }
 }
+
+export interface CfZoneStatusResult {
+  status: "active" | "pending" | "not_found" | "unknown";
+  nameServers: string[];
+}
+
+const zoneStatusCache = new Map<string, { value: CfZoneStatusResult; expiresAt: number }>();
+
+export async function getCloudflareZoneStatus(
+  rawDomain: string
+): Promise<CfZoneStatusResult> {
+  const domain = rawDomain.trim().toLowerCase();
+  if (!domain || domain === "-") {
+    return { status: "unknown", nameServers: [] };
+  }
+
+  const cached = zoneStatusCache.get(domain);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+
+  const { token } = getConfig();
+  if (!token) {
+    return { status: "unknown", nameServers: [] };
+  }
+
+  // Handle subdomains by checking parent zone too
+  const parts = domain.split(".");
+  const candidates: string[] = [domain];
+  if (parts.length > 2) {
+    candidates.push(parts.slice(-3).join("."));
+    candidates.push(parts.slice(-2).join("."));
+  }
+
+  try {
+    for (const candidate of candidates) {
+      const res = await cfFetch<CfZone[]>(
+        `/zones?name=${encodeURIComponent(candidate)}`,
+        token
+      );
+      if (res.result?.length) {
+        const zone = res.result[0];
+        const value: CfZoneStatusResult = {
+          status: zone.status === "active" ? "active" : "pending",
+          nameServers: zone.name_servers || [],
+        };
+        zoneStatusCache.set(domain, { value, expiresAt: Date.now() + 30_000 });
+        return value;
+      }
+    }
+    const notFound: CfZoneStatusResult = { status: "not_found", nameServers: [] };
+    zoneStatusCache.set(domain, { value: notFound, expiresAt: Date.now() + 30_000 });
+    return notFound;
+  } catch {
+    return { status: "unknown", nameServers: [] };
+  }
+}
+
+export interface CfDnsRecordItem {
+  id: string;
+  type: string;
+  name: string;
+  content: string;
+  ttl: number;
+  proxied?: boolean;
+  priority?: number;
+  protected?: boolean;
+}
+
+async function findZoneForDomain(
+  rawDomain: string,
+  token: string
+): Promise<CfZone | null> {
+  const domain = rawDomain.trim().toLowerCase();
+  const parts = domain.split(".");
+  const candidates: string[] = [domain];
+  if (parts.length > 2) {
+    candidates.push(parts.slice(-3).join("."));
+    candidates.push(parts.slice(-2).join("."));
+  }
+  for (const candidate of candidates) {
+    const res = await cfFetch<CfZone[]>(
+      `/zones?name=${encodeURIComponent(candidate)}`,
+      token
+    );
+    if (res.result?.length) return res.result[0];
+  }
+  return null;
+}
+
+export async function listZoneDnsRecords(rawDomain: string): Promise<{
+  configured: boolean;
+  found: boolean;
+  zoneStatus?: string;
+  nameServers: string[];
+  records: CfDnsRecordItem[];
+}> {
+  const { token } = getConfig();
+  if (!token) {
+    return { configured: false, found: false, nameServers: [], records: [] };
+  }
+
+  const zone = await findZoneForDomain(rawDomain, token);
+  if (!zone) {
+    return { configured: true, found: false, nameServers: [], records: [] };
+  }
+
+  const res = await cfFetch<CfDnsRecordItem[]>(
+    `/zones/${zone.id}/dns_records?per_page=100`,
+    token
+  );
+  const allowed = new Set(["A", "AAAA", "CNAME", "TXT", "MX"]);
+  const records = (res.result || [])
+    .filter((r) => allowed.has(r.type))
+    .map((r) => ({
+      id: r.id,
+      type: r.type,
+      name: r.name,
+      content: r.content,
+      ttl: r.ttl,
+      proxied: Boolean(r.proxied),
+      priority: r.priority,
+      protected:
+        r.type === "CNAME" &&
+        typeof r.content === "string" &&
+        r.content.toLowerCase().endsWith(".cfargotunnel.com"),
+    }));
+
+  return {
+    configured: true,
+    found: true,
+    zoneStatus: zone.status,
+    nameServers: zone.name_servers || [],
+    records,
+  };
+}
+
+export async function createZoneDnsRecord(
+  rawDomain: string,
+  input: {
+    type: "A" | "AAAA" | "CNAME" | "TXT" | "MX";
+    name: string;
+    content: string;
+    proxied?: boolean;
+    priority?: number;
+  }
+): Promise<CfDnsRecordItem> {
+  const { token } = getConfig();
+  if (!token) throw new Error("Cloudflare API belum dikonfigurasi.");
+
+  const zone = await findZoneForDomain(rawDomain, token);
+  if (!zone) throw new Error(`Zone Cloudflare untuk "${rawDomain}" tidak ditemukan.`);
+
+  const body: Record<string, unknown> = {
+    type: input.type,
+    name: input.name.trim(),
+    content: input.content.trim(),
+    ttl: input.proxied ? 1 : 3600,
+  };
+  if (input.type === "A" || input.type === "AAAA" || input.type === "CNAME") {
+    body.proxied = Boolean(input.proxied);
+  }
+  if (input.type === "MX") {
+    body.priority = Number.isFinite(input.priority) ? input.priority : 10;
+  }
+
+  const res = await cfFetch<CfDnsRecordItem>(
+    `/zones/${zone.id}/dns_records`,
+    token,
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+    }
+  );
+  return res.result;
+}
+
+export async function deleteZoneDnsRecord(
+  rawDomain: string,
+  recordId: string,
+  allowProtected = false
+): Promise<void> {
+  const { token } = getConfig();
+  if (!token) throw new Error("Cloudflare API belum dikonfigurasi.");
+
+  const zone = await findZoneForDomain(rawDomain, token);
+  if (!zone) throw new Error(`Zone Cloudflare untuk "${rawDomain}" tidak ditemukan.`);
+
+  if (!allowProtected) {
+    const existing = await cfFetch<CfDnsRecordItem>(
+      `/zones/${zone.id}/dns_records/${encodeURIComponent(recordId)}`,
+      token
+    );
+    if (
+      existing.result?.type === "CNAME" &&
+      existing.result?.content?.toLowerCase().endsWith(".cfargotunnel.com")
+    ) {
+      throw new Error(
+        "Record utama Cloudflare Tunnel dilindungi agar website Anda tidak mati."
+      );
+    }
+  }
+
+  await cfFetch(
+    `/zones/${zone.id}/dns_records/${encodeURIComponent(recordId)}`,
+    token,
+    { method: "DELETE" }
+  );
+}

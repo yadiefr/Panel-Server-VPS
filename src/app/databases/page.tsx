@@ -14,6 +14,10 @@ export default function DatabasesPage() {
   const [user, setUser] = useState<SessionUser | null>(cachedMe?.user ?? null);
   const [demoMode, setDemoMode] = useState(cachedMe?.demoMode ?? false);
   const [databases, setDatabases] = useState<DatabaseItem[]>(cachedDb?.databases ?? []);
+  const [clientDatabases, setClientDatabases] = useState<Array<DatabaseItem & { owner: string }>>([]);
+  const [totalClients, setTotalClients] = useState(0);
+  const [totalDatabases, setTotalDatabases] = useState(0);
+  const [isAdminView, setIsAdminView] = useState(cachedMe?.user?.role === "admin");
   const [prefix, setPrefix] = useState(cachedDb?.prefix ?? "");
   const [pmaUrl, setPmaUrl] = useState(
     cachedDb?.phpMyAdminUrl ?? "https://db.cloudcomputingif23.my.id/phpmyadmin/"
@@ -68,13 +72,20 @@ export default function DatabasesPage() {
 
     if (dbRes.ok) {
       const data = await dbRes.json();
-      const dbs = data.databases || [];
-      const pfx = data.prefix || "";
-      const url = data.phpMyAdminUrl || pmaUrl;
-      setDatabases(dbs);
-      setPrefix(pfx);
-      setPmaUrl(url);
-      setCached("databases", { databases: dbs, prefix: pfx, phpMyAdminUrl: url });
+      setIsAdminView(Boolean(data.isAdmin));
+      if (data.isAdmin) {
+        setClientDatabases(data.clientDatabases || []);
+        setTotalClients(data.totalClients || 0);
+        setTotalDatabases(data.totalDatabases || 0);
+      } else {
+        const dbs = data.databases || [];
+        const pfx = data.prefix || "";
+        const url = data.phpMyAdminUrl || pmaUrl;
+        setDatabases(dbs);
+        setPrefix(pfx);
+        setPmaUrl(url);
+        setCached("databases", { databases: dbs, prefix: pfx, phpMyAdminUrl: url });
+      }
     }
     setLoading(false);
   }
@@ -128,6 +139,89 @@ export default function DatabasesPage() {
 
   if (loading || !user) {
     return <div className="min-h-screen flex items-center justify-center bg-[#f1f5f9] text-sm text-slate-600">Memuat...</div>;
+  }
+
+  if (isAdminView) {
+    return (
+      <PanelShell user={user} demoMode={demoMode}>
+        <div className="mb-5">
+          <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2">
+            <Database className="w-5 h-5 text-blue-600" />
+            Database Klien (Ringkasan Admin)
+          </h1>
+          <p className="text-sm text-slate-500">
+            Menampilkan total dan daftar seluruh database MariaDB milik klien terdaftar.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Total Database Klien
+            </div>
+            <div className="text-3xl font-extrabold text-blue-600 mt-2">
+              {totalDatabases}
+            </div>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Total Akun Klien
+            </div>
+            <div className="text-3xl font-extrabold text-slate-800 mt-2">
+              {totalClients}
+            </div>
+          </div>
+        </div>
+
+        <section className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+          <div className="px-5 py-3 border-b border-slate-100 bg-slate-50/70">
+            <h2 className="text-sm font-bold text-slate-700">
+              Daftar Database Semua Klien ({clientDatabases.length})
+            </h2>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-200">
+                <tr>
+                  <th className="px-5 py-3">Klien</th>
+                  <th className="px-5 py-3">Database</th>
+                  <th className="px-5 py-3">User DB</th>
+                  <th className="px-5 py-3">Host</th>
+                  <th className="px-5 py-3">Charset</th>
+                  <th className="px-5 py-3">Size</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {clientDatabases.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-5 py-8 text-center text-slate-500">
+                      Belum ada database yang dibuat oleh klien.
+                    </td>
+                  </tr>
+                ) : (
+                  clientDatabases.map((db) => (
+                    <tr key={`${db.owner}:${db.database}`} className="hover:bg-slate-50/70">
+                      <td className="px-5 py-3">
+                        <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700">
+                          {db.owner}
+                        </span>
+                      </td>
+                      <td className="px-5 py-3 font-semibold text-slate-800">{db.database}</td>
+                      <td className="px-5 py-3 text-slate-700">{db.dbUser}</td>
+                      <td className="px-5 py-3">
+                        <code className="text-xs bg-slate-100 px-1.5 py-0.5 rounded">{db.host}</code>
+                      </td>
+                      <td className="px-5 py-3 text-slate-600">{db.charset}</td>
+                      <td className="px-5 py-3 text-slate-600">{db.diskMb} MB</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </PanelShell>
+    );
   }
 
   return (

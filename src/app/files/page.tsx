@@ -425,13 +425,6 @@ export default function FilesPage() {
             Kelola file website PHP, upload, edit kode, rename, hapus, dan ekstrak arsip ZIP langsung dari browser.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowFtpInfo((v) => !v)}
-          className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer"
-        >
-          {showFtpInfo ? "Tutup Info FTP/SFTP" : "Info Koneksi FTP/SFTP"}
-        </button>
       </div>
 
       {needPassword && (

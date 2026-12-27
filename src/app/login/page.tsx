@@ -38,23 +38,23 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#1b2434] flex flex-col items-center justify-center px-4">
+    <div className="min-h-screen bg-[#f4f7fb] flex flex-col items-center justify-center px-4">
       <div className="w-full max-w-md">
         <div className="flex items-center justify-center gap-3 mb-7">
-          <div className="w-11 h-11 rounded-xl bg-[#ff6c2c] flex items-center justify-center shadow-lg">
+          <div className="w-11 h-11 rounded-xl bg-blue-600 flex items-center justify-center shadow-lg shadow-blue-600/25">
             <Server className="w-6 h-6 text-white" />
           </div>
           <div className="text-left">
-            <h1 className="text-2xl font-bold text-white tracking-tight">
+            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
               {panelName}
             </h1>
-            <p className="text-xs text-slate-400 tracking-wide uppercase">
+            <p className="text-xs text-blue-600 font-semibold tracking-wide uppercase">
               Client Hosting Control Panel
             </p>
           </div>
         </div>
 
-        <div className="bg-white rounded-xl shadow-2xl p-7 border border-slate-200">
+        <div className="bg-white rounded-2xl shadow-xl shadow-slate-200/70 p-7 border border-slate-200">
           <h2 className="text-lg font-semibold text-slate-800 mb-1">
             Masuk ke Panel Hosting
           </h2>
@@ -108,7 +108,7 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-2.5 rounded-lg bg-[#ff6c2c] hover:bg-[#e85a1c] text-white font-semibold text-sm transition-colors disabled:opacity-60 cursor-pointer"
+              className="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm transition-colors disabled:opacity-60 cursor-pointer"
             >
               {loading ? "Memverifikasi..." : "Masuk"}
             </button>

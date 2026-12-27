@@ -1,9 +1,19 @@
 export type UserRole = "admin" | "client";
 
+export interface PendingOrderInfo {
+  id: string;
+  domain: string;
+  status: "pending" | "completed" | "rejected" | "failed";
+  packageName: string;
+  diskQuotaMb: number;
+  note?: string;
+}
+
 export interface SessionUser {
   username: string;
   role: UserRole;
   email?: string;
+  pendingOrder?: PendingOrderInfo;
 }
 
 export interface UserStats {
@@ -75,4 +85,9 @@ export interface ClientAccount {
   diskQuotaMb?: number;
   suspended: boolean;
   createdAt: string;
+  primaryDomain?: string | null;
+  hostingExpiresAt?: string | null;
+  hostingDaysLeft?: number | null;
+  domainExpiresAt?: string | null;
+  domainDaysLeft?: number | null;
 }

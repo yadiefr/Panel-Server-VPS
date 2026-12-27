@@ -1,11 +1,10 @@
 @import "tailwindcss";
 
 :root {
-  --bg-app: #f1f5f9;
-  --bg-sidebar: #1b2434;
-  --bg-sidebar-hover: #27344b;
-  --accent: #ff6c2c;
-  --accent-hover: #e85a1c;
+  --bg-app: #f4f7fb;
+  --bg-sidebar: #ffffff;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
 }
 
 body {

@@ -691,6 +691,30 @@ export async function createBackup(username: string): Promise<void> {
   invalidateUserCache(username);
 }
 
+export async function restoreBackup(username: string, filename: string): Promise<void> {
+  if (isDemoMode()) return;
+  const res = await callHestia("v-restore-user", [username, filename], true);
+  if (res.body.trim() !== "0") {
+    throw new Error(formatBackendError("Gagal me-restore backup", res.body));
+  }
+  invalidateUserCache(username);
+}
+
+export async function deleteBackup(username: string, filename: string): Promise<void> {
+  if (isDemoMode()) {
+    const store = getDemoStore();
+    store.backups[username] = (store.backups[username] || []).filter(
+      (b) => b.filename !== filename
+    );
+    return;
+  }
+  const res = await callHestia("v-delete-user-backup", [username, filename], true);
+  if (res.body.trim() !== "0") {
+    throw new Error(formatBackendError("Gagal menghapus backup", res.body));
+  }
+  invalidateUserCache(username);
+}
+
 export async function listClientAccounts(): Promise<ClientAccount[]> {
   if (isDemoMode()) {
     const store = getDemoStore();

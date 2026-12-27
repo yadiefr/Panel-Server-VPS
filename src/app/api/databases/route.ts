@@ -1,16 +1,46 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { addDatabase, deleteDatabase, listDatabases } from "@/lib/hestia";
+import {
+  addDatabase,
+  deleteDatabase,
+  listClientAccounts,
+  listDatabases,
+} from "@/lib/hestia";
 
 export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
+    if (session.role === "admin") {
+      const clients = await listClientAccounts();
+      const nested = await Promise.all(
+        clients.map(async (c) => {
+          const dbs = await listDatabases(c.username).catch(() => []);
+          return dbs.map((db) => ({ owner: c.username, ...db }));
+        })
+      );
+      const clientDatabases = nested.flat();
+      return NextResponse.json({
+        isAdmin: true,
+        totalClients: clients.length,
+        totalDatabases: clientDatabases.length,
+        clientDatabases,
+        databases: [],
+        prefix: "",
+        phpMyAdminUrl:
+          process.env.NEXT_PUBLIC_PHPMYADMIN_URL ||
+          "https://db.cloudcomputingif23.my.id/phpmyadmin/",
+      });
+    }
+
     const databases = await listDatabases(session.username);
     return NextResponse.json({
+      isAdmin: false,
       databases,
       prefix: `${session.username}_`,
-      phpMyAdminUrl: process.env.NEXT_PUBLIC_PHPMYADMIN_URL || "https://db.cloudcomputingif23.my.id/phpmyadmin/",
+      phpMyAdminUrl:
+        process.env.NEXT_PUBLIC_PHPMYADMIN_URL ||
+        "https://db.cloudcomputingif23.my.id/phpmyadmin/",
     });
   } catch (err) {
     console.error("List databases error:", err);
@@ -21,6 +51,12 @@ export async function GET() {
 export async function POST(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (session.role === "admin") {
+    return NextResponse.json(
+      { error: "Akun admin hanya melihat ringkasan database klien." },
+      { status: 403 }
+    );
+  }
   try {
     const { dbName, dbUser, dbPassword } = (await req.json()) as {
       dbName?: string;

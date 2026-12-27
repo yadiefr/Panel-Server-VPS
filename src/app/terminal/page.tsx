@@ -46,6 +46,7 @@ export default function TerminalPage() {
   const [connectError, setConnectError] = useState("");
 
   const bottomRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     fetch("/api/auth/me")
@@ -65,6 +66,12 @@ export default function TerminalPage() {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [entries]);
+
+  useEffect(() => {
+    if (!running && !needPassword && !loading) {
+      inputRef.current?.focus();
+    }
+  }, [running, needPassword, loading]);
 
   async function handleConnect(e: React.FormEvent) {
     e.preventDefault();
@@ -95,6 +102,7 @@ export default function TerminalPage() {
     if (trimmed === "clear") {
       setEntries([]);
       setCommand("");
+      requestAnimationFrame(() => inputRef.current?.focus());
       return;
     }
 
@@ -251,7 +259,14 @@ export default function TerminalPage() {
           <span className="text-slate-400">bash (SSH isolated)</span>
         </div>
 
-        <div className="p-4 h-[420px] overflow-y-auto space-y-4">
+        <div
+          onClick={() => {
+            if (!window.getSelection()?.toString()) {
+              inputRef.current?.focus();
+            }
+          }}
+          className="p-4 h-[420px] overflow-y-auto space-y-4 cursor-text"
+        >
           {entries.length === 0 && (
             <div className="text-slate-400 leading-relaxed">
               Selamat datang di Web Terminal HostPanel.
@@ -303,6 +318,7 @@ export default function TerminalPage() {
             {cwd}$
           </span>
           <input
+            ref={inputRef}
             type="text"
             value={command}
             onChange={(e) => setCommand(e.target.value)}

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getSession, isValidDomain } from "@/lib/auth";
 import {
+  deprovisionDomainFromCloudflare,
+  provisionDomainOnCloudflare,
   provisionSubdomainOnCloudflare,
   removeSubdomainFromCloudflare,
 } from "@/lib/cloudflare";
@@ -11,6 +13,7 @@ import {
   deleteWebDomain,
   listWebDomains,
 } from "@/lib/hestia";
+import { getLatestOrderByUsername } from "@/lib/orders";
 
 function findParentDomain(target: string, existingDomains: string[]): string | null {
   const candidates = existingDomains
@@ -22,6 +25,23 @@ function findParentDomain(target: string, existingDomains: string[]): string | n
 export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (session.pendingOrder) {
+    const latest = getLatestOrderByUsername(session.username);
+    const po = latest || session.pendingOrder;
+    if (po.status !== "completed") {
+      return NextResponse.json({
+        domains: [],
+        pendingOrder: {
+          id: po.id,
+          domain: po.domain,
+          status: po.status,
+          packageName: po.packageName,
+          note: po.note,
+        },
+        supportedPhp: SUPPORTED_PHP_VERSIONS,
+      });
+    }
+  }
   try {
     const domains = await listWebDomains(session.username);
     return NextResponse.json({ domains, supportedPhp: SUPPORTED_PHP_VERSIONS });
@@ -56,12 +76,21 @@ export async function POST(req: Request) {
       existing.map((d) => d.domain)
     );
 
+    if (session.role !== "admin" && !parentDomain) {
+      return NextResponse.json(
+        {
+          error:
+            "Untuk menambahkan domain utama baru, silakan pesan melalui halaman Order (berbayar) atau hubungi admin. Anda tetap dapat membuat subdomain secara gratis.",
+        },
+        { status: 403 }
+      );
+    }
+
     await addWebDomain(session.username, cleanDomain, php);
 
-    let cloudflare = null;
-    if (parentDomain) {
-      cloudflare = await provisionSubdomainOnCloudflare(cleanDomain, parentDomain);
-    }
+    const cloudflare = parentDomain
+      ? await provisionSubdomainOnCloudflare(cleanDomain, parentDomain)
+      : await provisionDomainOnCloudflare(cleanDomain);
 
     return NextResponse.json({
       ok: true,
@@ -117,10 +146,9 @@ export async function DELETE(req: Request) {
 
     await deleteWebDomain(session.username, cleanDomain);
 
-    let cloudflare = null;
-    if (parentDomain) {
-      cloudflare = await removeSubdomainFromCloudflare(cleanDomain, parentDomain);
-    }
+    const cloudflare = parentDomain
+      ? await removeSubdomainFromCloudflare(cleanDomain, parentDomain)
+      : await deprovisionDomainFromCloudflare(cleanDomain);
 
     return NextResponse.json({ ok: true, cloudflare });
   } catch (err) {

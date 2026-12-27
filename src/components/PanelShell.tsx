@@ -4,19 +4,23 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import {
+  Activity,
   Archive,
   Clock,
+  Cloud,
   Database,
   FileText,
   FolderOpen,
   GitBranch,
   Globe,
-  LayoutGrid,
+  Home,
   LogOut,
   Menu,
+  Network,
   Search,
-  Server,
+  Settings,
   ShieldCheck,
+  ShoppingBag,
   Terminal,
   Users,
   X,
@@ -33,16 +37,18 @@ interface PanelShellProps {
   children: React.ReactNode;
 }
 
-const navItems = [
-  { href: "/", label: "Tools", icon: LayoutGrid },
-  { href: "/domains", label: "Domains & PHP", icon: Globe },
+const baseNav = [
+  { href: "/", label: "Home", icon: Home },
+  { href: "/domains", label: "Website", icon: Globe },
+  { href: "/dns", label: "DNS Zone", icon: Network },
   { href: "/databases", label: "Databases", icon: Database },
-  { href: "/files", label: "File Manager", icon: FolderOpen },
-  { href: "/git", label: "Git™ Version Control", icon: GitBranch },
+  { href: "/files", label: "Files", icon: FolderOpen },
+  { href: "/git", label: "Git™", icon: GitBranch },
+  { href: "/logs", label: "Logs", icon: FileText },
   { href: "/terminal", label: "Terminal", icon: Terminal },
-  { href: "/cron", label: "Cron Jobs", icon: Clock },
-  { href: "/logs", label: "Error Logs", icon: FileText },
+  { href: "/cron", label: "Cron", icon: Clock },
   { href: "/backups", label: "Backups", icon: Archive },
+  { href: "/security", label: "Security", icon: ShieldCheck },
 ];
 
 export default function PanelShell({
@@ -58,13 +64,11 @@ export default function PanelShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
-  // When rendered inside the persistent SPA workspace, don't duplicate sidebar/header.
   if (spa) {
     return <>{children}</>;
   }
 
-  const currentPath = pathname;
-  const panelName = process.env.NEXT_PUBLIC_PANEL_NAME || "HostPanel";
+  const panelName = process.env.NEXT_PUBLIC_PANEL_NAME || "Cloud IF23";
 
   async function handleLogout() {
     setLoggingOut(true);
@@ -80,41 +84,44 @@ export default function PanelShell({
 
   const allNav =
     user.role === "admin"
-      ? [...navItems, { href: "/admin", label: "Kelola Klien", icon: Users }]
-      : navItems;
+      ? [
+        ...baseNav,
+        { href: "/monitor", label: "Monitor", icon: Activity },
+        { href: "/reseller", label: "Order", icon: ShoppingBag },
+        { href: "/admin", label: "Clients", icon: Users },
+        { href: "/settings", label: "Settings", icon: Settings },
+      ]
+      : [...baseNav, { href: "/settings", label: "Settings", icon: Settings }];
 
   return (
-    <div className="min-h-screen flex bg-[#f1f5f9]">
-      {/* Mobile Overlay */}
+    <div className="min-h-screen flex bg-[#f4f7fb]">
       {mobileOpen && (
         <div
-          className="fixed inset-0 z-30 bg-slate-900/50 lg:hidden"
+          className="fixed inset-0 z-30 bg-slate-900/40 lg:hidden"
           onClick={() => setMobileOpen(false)}
         />
       )}
 
-      {/* Left Sidebar (cPanel Jupiter Style) */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-60 bg-[#1b2434] text-slate-200 flex flex-col transition-transform duration-200 lg:static lg:translate-x-0 ${
-          mobileOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
+        className={`fixed inset-y-0 left-0 z-40 w-56 bg-white border-r border-slate-200 flex flex-col transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 shrink-0 ${mobileOpen ? "translate-x-0" : "-translate-x-full"
+          }`}
       >
-        <div className="h-16 px-5 flex items-center justify-between border-b border-white/10">
+        <div className="h-14 px-4 flex items-center justify-between border-b border-slate-100">
           <Link href="/" className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[#ff6c2c] flex items-center justify-center shadow-sm">
-              <Server className="w-4 h-4 text-white" />
+            <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center shadow-sm shadow-blue-600/20">
+              <Cloud className="w-4.5 h-4.5 text-white" />
             </div>
             <div className="leading-tight">
-              <span className="font-bold text-white text-base tracking-tight">
+              <span className="font-bold text-slate-900 text-sm tracking-tight">
                 {panelName}
               </span>
-              <span className="block text-[10px] uppercase tracking-widest text-slate-400">
-                Web Hosting
+              <span className="block text-[10px] uppercase tracking-widest text-blue-600 font-semibold">
+                Web Panel
               </span>
             </div>
           </Link>
           <button
-            className="lg:hidden text-slate-400 hover:text-white"
+            className="lg:hidden text-slate-400 hover:text-slate-700"
             onClick={() => setMobileOpen(false)}
             aria-label="Tutup menu"
           >
@@ -122,23 +129,22 @@ export default function PanelShell({
           </button>
         </div>
 
-        <nav className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
+        <nav className="flex-1 py-3 px-2.5 space-y-0.5 overflow-y-auto">
           {allNav.map((item) => {
             const Icon = item.icon;
             const active =
               item.href === "/"
-                ? currentPath === "/"
-                : currentPath.startsWith(item.href);
+                ? pathname === "/"
+                : pathname.startsWith(item.href);
             return (
               <Link
                 key={item.href}
                 href={item.href}
                 onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                  active
-                    ? "bg-[#ff6c2c] text-white shadow-sm"
-                    : "text-slate-300 hover:bg-[#27344b] hover:text-white"
-                }`}
+                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors ${active
+                    ? "bg-blue-600 text-white shadow-sm shadow-blue-600/25"
+                    : "text-slate-600 hover:bg-blue-50 hover:text-blue-700"
+                  }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
                 <span>{item.label}</span>
@@ -147,86 +153,74 @@ export default function PanelShell({
           })}
         </nav>
 
-        <div className="p-4 border-t border-white/10">
-          <div className="flex items-center gap-2.5 text-xs text-slate-300 mb-3">
-            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-            <div>
-              <div className="font-medium text-white">Cloudflare Tunnel</div>
-              <div className="text-slate-400">Isolated Web Stack</div>
-            </div>
-          </div>
+        <div className="p-2.5 border-t border-slate-100">
+          <button
+            onClick={handleLogout}
+            disabled={loggingOut}
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium text-slate-600 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+          >
+            <LogOut className="w-4 h-4 shrink-0" />
+            <span>Log out</span>
+          </button>
         </div>
       </aside>
 
-      {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Header */}
-        <header className="h-16 bg-white border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between gap-4 sticky top-0 z-20">
-          <div className="flex items-center gap-3 flex-1 max-w-lg">
+        <header className="h-14 bg-white border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between gap-4 sticky top-0 z-20">
+          <div className="flex items-center gap-3 flex-1 max-w-md">
             <button
-              className="lg:hidden p-2 rounded-md text-slate-600 hover:bg-slate-100"
+              className="lg:hidden p-1.5 rounded-md text-slate-600 hover:bg-slate-100"
               onClick={() => setMobileOpen(true)}
               aria-label="Buka menu"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="relative flex-1">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => {
-                  if (onSearchChange) {
-                    onSearchChange(e.target.value);
-                  } else {
-                    router.push(`/?q=${encodeURIComponent(e.target.value)}`);
-                  }
+                  if (onSearchChange) onSearchChange(e.target.value);
+                  else router.push(`/?q=${encodeURIComponent(e.target.value)}`);
                 }}
-                placeholder="Cari fitur hosting (mis. File, PHP, Database, Cron)..."
-                className="w-full pl-9 pr-3 py-1.5 text-sm rounded-lg border border-slate-300 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#ff6c2c]/30 focus:border-[#ff6c2c]"
+                placeholder="Cari menu atau fitur hosting..."
+                className="w-full pl-8 pr-3 py-1.5 text-xs sm:text-sm rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
               />
             </div>
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
             <span
-              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${
-                demoMode
+              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${demoMode
                   ? "bg-amber-50 text-amber-700 border-amber-200"
-                  : "bg-emerald-50 text-emerald-700 border-emerald-200"
-              }`}
+                  : "bg-blue-50 text-blue-700 border-blue-200"
+                }`}
             >
               <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  demoMode ? "bg-amber-500" : "bg-emerald-500"
-                }`}
+                className={`w-1.5 h-1.5 rounded-full ${demoMode ? "bg-amber-500" : "bg-blue-600"
+                  }`}
               />
-              {demoMode ? "Mode Demo" : "Server Online"}
+              {demoMode ? "Demo" : "Online"}
             </span>
 
-            <div className="hidden md:flex flex-col text-right leading-tight">
-              <span className="text-sm font-semibold text-slate-800">
-                {user.username}
-              </span>
-              <span className="text-[11px] uppercase tracking-wider text-slate-500">
-                {user.role}
-              </span>
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center uppercase">
+                {user.username.slice(0, 1)}
+              </div>
+              <div className="hidden md:flex flex-col leading-tight">
+                <span className="text-xs font-semibold text-slate-800">
+                  {user.username}
+                </span>
+                <span className="text-[10px] uppercase tracking-wider text-slate-500">
+                  {user.role}
+                </span>
+              </div>
             </div>
-
-            <button
-              onClick={handleLogout}
-              disabled={loggingOut}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
-              title="Keluar"
-            >
-              <LogOut className="w-4 h-4" />
-              <span className="hidden sm:inline">Keluar</span>
-            </button>
           </div>
         </header>
 
-        {/* Page Body */}
-        <main className="flex-1 p-4 lg:p-6 max-w-[1400px] w-full mx-auto">
+        <main className="flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto">
           {children}
         </main>
       </div>

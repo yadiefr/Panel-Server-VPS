@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { setSessionCookie, setSshPasswordCookie } from "@/lib/auth";
 import { isDemoMode, verifyClientCredentials } from "@/lib/hestia";
+import { verifyPendingOrderCredentials } from "@/lib/orders";
 
 export async function POST(req: Request) {
   try {
@@ -31,10 +32,32 @@ export async function POST(req: Request) {
 
     const validClient = await verifyClientCredentials(user, pass);
     if (!validClient) {
-      return NextResponse.json(
-        { error: "Username atau password salah." },
-        { status: 401 }
-      );
+      // Check if user has a registered order awaiting approval (or failed/rejected)
+      const order = verifyPendingOrderCredentials(user, pass);
+      if (!order) {
+        return NextResponse.json(
+          { error: "Username atau password salah." },
+          { status: 401 }
+        );
+      }
+      const pendingSession = {
+        username: order.username,
+        role: "client" as const,
+        email: order.email,
+        pendingOrder: {
+          id: order.id,
+          domain: order.domain,
+          status: order.status,
+          packageName: order.packageName,
+          diskQuotaMb: order.diskQuotaMb,
+          note: order.note,
+        },
+      };
+      await setSessionCookie(pendingSession);
+      return NextResponse.json({
+        user: pendingSession,
+        demoMode: isDemoMode(),
+      });
     }
 
     await setSessionCookie({ username: user, role: "client" });
