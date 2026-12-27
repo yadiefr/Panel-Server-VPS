@@ -22,6 +22,7 @@ interface DnsRecordItem {
   proxied?: boolean;
   priority?: number;
   protected?: boolean;
+  systemLocked?: boolean;
 }
 
 const RECORD_TYPES = ["A", "AAAA", "CNAME", "TXT", "MX"] as const;
@@ -373,10 +374,14 @@ export default function DnsZonePage() {
                       )}
                     </td>
                     <td className="px-5 py-3 text-right whitespace-nowrap">
-                      {r.protected && user.role !== "admin" ? (
+                      {r.systemLocked || (r.protected && user.role !== "admin") ? (
                         <span
                           className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-slate-500 bg-slate-100 rounded"
-                          title="Record utama Cloudflare Tunnel dilindungi agar website tidak mati"
+                          title={
+                            r.systemLocked
+                              ? "Record sistem utama dilindungi dan tidak dapat dihapus"
+                              : "Record utama Cloudflare Tunnel dilindungi agar website tidak mati"
+                          }
                         >
                           <Lock className="w-3 h-3" /> Sistem
                         </span>

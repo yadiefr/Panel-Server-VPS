@@ -583,6 +583,7 @@ export interface CfDnsRecordItem {
   proxied?: boolean;
   priority?: number;
   protected?: boolean;
+  systemLocked?: boolean;
 }
 
 async function findZoneForDomain(
@@ -630,19 +631,25 @@ export async function listZoneDnsRecords(rawDomain: string): Promise<{
   const allowed = new Set(["A", "AAAA", "CNAME", "TXT", "MX"]);
   const records = (res.result || [])
     .filter((r) => allowed.has(r.type))
-    .map((r) => ({
-      id: r.id,
-      type: r.type,
-      name: r.name,
-      content: r.content,
-      ttl: r.ttl,
-      proxied: Boolean(r.proxied),
-      priority: r.priority,
-      protected:
+    .map((r) => {
+      const recName = (r.name || "").toLowerCase();
+      const isTunnel =
         r.type === "CNAME" &&
         typeof r.content === "string" &&
-        r.content.toLowerCase().endsWith(".cfargotunnel.com"),
-    }));
+        r.content.toLowerCase().endsWith(".cfargotunnel.com");
+      const isCoreSystem = isTunnel && PROTECTED_DOMAINS.has(recName);
+      return {
+        id: r.id,
+        type: r.type,
+        name: r.name,
+        content: r.content,
+        ttl: r.ttl,
+        proxied: Boolean(r.proxied),
+        priority: r.priority,
+        protected: isTunnel,
+        systemLocked: isCoreSystem,
+      };
+    });
 
   return {
     configured: true,
@@ -704,19 +711,26 @@ export async function deleteZoneDnsRecord(
   const zone = await findZoneForDomain(rawDomain, token);
   if (!zone) throw new Error(`Zone Cloudflare untuk "${rawDomain}" tidak ditemukan.`);
 
-  if (!allowProtected) {
-    const existing = await cfFetch<CfDnsRecordItem>(
-      `/zones/${zone.id}/dns_records/${encodeURIComponent(recordId)}`,
-      token
+  const existing = await cfFetch<CfDnsRecordItem>(
+    `/zones/${zone.id}/dns_records/${encodeURIComponent(recordId)}`,
+    token
+  );
+  const existingName = (existing.result?.name || "").toLowerCase();
+  const isTunnel =
+    existing.result?.type === "CNAME" &&
+    existing.result?.content?.toLowerCase().endsWith(".cfargotunnel.com");
+
+  // Always protect core platform Tunnel records (even for admin)
+  if (isTunnel && PROTECTED_DOMAINS.has(existingName)) {
+    throw new Error(
+      `Record sistem "${existingName}" dilindungi dan tidak dapat dihapus agar website utama/panel/db/SSH tidak mati.`
     );
-    if (
-      existing.result?.type === "CNAME" &&
-      existing.result?.content?.toLowerCase().endsWith(".cfargotunnel.com")
-    ) {
-      throw new Error(
-        "Record utama Cloudflare Tunnel dilindungi agar website Anda tidak mati."
-      );
-    }
+  }
+
+  if (!allowProtected && isTunnel) {
+    throw new Error(
+      "Record utama Cloudflare Tunnel dilindungi agar website Anda tidak mati."
+    );
   }
 
   await cfFetch(
