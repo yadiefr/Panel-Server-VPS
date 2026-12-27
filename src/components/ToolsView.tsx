@@ -4,15 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
+  Activity,
   AlertTriangle,
   Archive,
   CheckCircle2,
-  ChevronRight,
   Clock,
-  Cloud,
   Code2,
   Database,
-  FileText,
   FolderOpen,
   GitBranch,
   Globe,
@@ -26,6 +24,7 @@ import PanelShell from "@/components/PanelShell";
 import { useSpa } from "@/components/SpaContext";
 import type { PendingOrderInfo, SessionUser, UserStats } from "@/lib/types";
 import { getCached, setCached } from "@/lib/client-cache";
+import type { ComponentType } from "react";
 
 interface DashboardResponse {
   user: SessionUser;
@@ -41,54 +40,499 @@ interface DashboardResponse {
   demoMode: boolean;
 }
 
+interface NetInterfaceStats {
+  name: string;
+  rxBytes: number;
+  txBytes: number;
+}
+
 interface MonitorData {
+  timestamp?: number;
   uptimeSeconds: number;
   cpus: number;
   loadAvg: number[];
   memory: { totalGb: number; usedGb: number; freeGb: number; percent: number };
   disk: { totalGb: number; usedGb: number; freeGb: number; percent: number };
   services: Array<{ name: string; active: boolean; status: string }>;
+  network?: { totalRxBytes: number; totalTxBytes: number; interfaces: NetInterfaceStats[] };
+  diskIo?: { readBytes: number; writeBytes: number };
 }
 
 function RingGauge({
-  label,
-  sublabel,
   percent,
   color = "#2563eb",
 }: {
-  label: string;
-  sublabel: string;
   percent: number;
   color?: string;
 }) {
   const clamped = Math.max(0, Math.min(100, percent));
-  const r = 38;
+  const r = 25;
   const c = 2 * Math.PI * r;
   const offset = c - (clamped / 100) * c;
   return (
-    <div className="flex flex-col items-center">
-      <div className="relative w-24 h-24">
-        <svg className="w-24 h-24 -rotate-90" viewBox="0 0 96 96">
-          <circle cx="48" cy="48" r={r} fill="none" stroke="#e2e8f0" strokeWidth="8" />
+    <div className="relative h-[74px] w-[74px] shrink-0">
+      <svg className="h-[74px] w-[74px] -rotate-90" viewBox="0 0 64 64">
+          <circle cx="32" cy="32" r={r} fill="none" stroke="#e5e7eb" strokeWidth="5.5" />
           <circle
-            cx="48"
-            cy="48"
+            cx="32"
+            cy="32"
             r={r}
             fill="none"
             stroke={clamped >= 85 ? "#ef4444" : clamped >= 65 ? "#f59e0b" : color}
-            strokeWidth="8"
+            strokeWidth="5.5"
             strokeLinecap="round"
             strokeDasharray={c}
             strokeDashoffset={offset}
             className="transition-all duration-500"
           />
-        </svg>
-        <div className="absolute inset-0 flex items-center justify-center">
-          <span className="text-lg font-extrabold text-slate-800">{clamped}%</span>
+      </svg>
+      <div className="absolute inset-0 flex items-center justify-center">
+        <span className="text-[15px] font-bold text-slate-800">{clamped}%</span>
+      </div>
+    </div>
+  );
+}
+
+function MetricCard({
+  label,
+  value,
+  detail,
+  percent,
+  icon: Icon,
+  color = "#2563eb",
+}: {
+  label: string;
+  value: string;
+  detail: string;
+  percent?: number;
+  icon: ComponentType<{ className?: string }>;
+  color?: string;
+}) {
+  return (
+    <section className="min-w-0 rounded-xl border border-slate-200 bg-white px-4 py-4 shadow-sm">
+      <div className="mb-2 truncate text-xs font-semibold text-slate-500">{label}</div>
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="truncate text-lg font-bold text-slate-800 leading-tight">{value}</div>
+          <div className="mt-1 truncate text-xs text-slate-500">{detail}</div>
+        </div>
+        {typeof percent === "number" ? (
+          <RingGauge percent={percent} color={color} />
+        ) : (
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-blue-50 text-[#2563eb]">
+            <Icon className="h-6 w-6" />
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+interface MonitorSample {
+  time: string;
+  timestamp: number;
+  txBytes: number;
+  rxBytes: number;
+  upRate: number;
+  downRate: number;
+  diskReadBytes: number;
+  diskWriteBytes: number;
+  readRate: number;
+  writeRate: number;
+  load: number;
+  memory: number;
+}
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let val = bytes;
+  let idx = 0;
+  while (val >= 1024 && idx < units.length - 1) {
+    val /= 1024;
+    idx++;
+  }
+  return `${val.toFixed(idx === 0 ? 0 : 2)} ${units[idx]}`;
+}
+
+function buildSmoothPath(points: Array<{ x: number; y: number }>): string {
+  if (points.length === 0) return "";
+  if (points.length === 1) return `M ${points[0].x} ${points[0].y}`;
+  let d = `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i];
+    const p1 = points[i + 1];
+    const midX = (p0.x + p1.x) / 2;
+    d += ` C ${midX.toFixed(2)} ${p0.y.toFixed(2)}, ${midX.toFixed(2)} ${p1.y.toFixed(2)}, ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}`;
+  }
+  return d;
+}
+
+function ResourceChart({
+  samples,
+  mon,
+}: {
+  samples: MonitorSample[];
+  mon: MonitorData | null;
+}) {
+  const [tab, setTab] = useState<"traffic" | "disk">("traffic");
+  const [selectedNet, setSelectedNet] = useState<string>("all");
+
+  const interfaces = mon?.network?.interfaces ?? [];
+  const activeIface =
+    selectedNet !== "all"
+      ? interfaces.find((i) => i.name === selectedNet)
+      : undefined;
+
+  const latest = samples.at(-1);
+  const totalSent = activeIface
+    ? activeIface.txBytes
+    : mon?.network?.totalTxBytes ?? 0;
+  const totalRecv = activeIface
+    ? activeIface.rxBytes
+    : mon?.network?.totalRxBytes ?? 0;
+
+  const primarySeries = samples.map((s) =>
+    tab === "traffic" ? s.upRate / 1024 : s.readRate / 1024
+  );
+  const secondarySeries = samples.map((s) =>
+    tab === "traffic" ? s.downRate / 1024 : s.writeRate / 1024
+  );
+
+  const rawMax = Math.max(1, ...primarySeries, ...secondarySeries);
+  const niceMax =
+    rawMax <= 1
+      ? 1
+      : rawMax <= 5
+        ? 5
+        : rawMax <= 10
+          ? 10
+          : rawMax <= 50
+            ? 50
+            : Math.ceil(rawMax / 50) * 50;
+
+  const chartLeft = 0;
+  const chartRight = 800;
+  const chartTop = 8;
+  const chartBottom = 200;
+  const chartW = chartRight - chartLeft;
+  const chartH = chartBottom - chartTop;
+
+  const toPoints = (vals: number[]) =>
+    vals.map((v, idx) => {
+      const x =
+        vals.length < 2
+          ? chartLeft + chartW / 2
+          : chartLeft + (idx / (vals.length - 1)) * chartW;
+      const clamped = Math.max(0, Math.min(niceMax, v));
+      const y = chartBottom - (clamped / niceMax) * chartH;
+      return { x, y };
+    });
+
+  const p1 = toPoints(primarySeries);
+  const p2 = toPoints(secondarySeries);
+  const line1 = buildSmoothPath(p1);
+  const line2 = buildSmoothPath(p2);
+  const area1 =
+    p1.length > 0
+      ? `${line1} L ${p1[p1.length - 1].x.toFixed(2)} ${chartBottom} L ${p1[0].x.toFixed(2)} ${chartBottom} Z`
+      : "";
+  const area2 =
+    p2.length > 0
+      ? `${line2} L ${p2[p2.length - 1].x.toFixed(2)} ${chartBottom} L ${p2[0].x.toFixed(2)} ${chartBottom} Z`
+      : "";
+
+  const ticks = [0, 0.2, 0.4, 0.6, 0.8, 1];
+  const xLabelStep = Math.max(1, Math.ceil(samples.length / 8));
+
+  const formatAxisVal = (val: number) => {
+    if (niceMax === 1) return val === 0 ? "0" : val === 1 ? "1" : val.toFixed(1);
+    return Number.isInteger(val) ? String(val) : val.toFixed(1);
+  };
+
+  return (
+    <div>
+      {/* aaPanel-style header: Traffic | Disk IO tabs + Net selector */}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={() => setTab("traffic")}
+            className={`text-sm font-semibold transition-colors cursor-pointer ${
+              tab === "traffic"
+                ? "text-blue-600"
+                : "text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            Traffic
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("disk")}
+            className={`text-xs font-medium transition-colors cursor-pointer ${
+              tab === "disk"
+                ? "text-blue-600 font-semibold"
+                : "text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            Disk IO
+          </button>
+          <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-blue-700">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-blue-600" />
+            Live
+          </span>
+        </div>
+
+        <select
+          value={selectedNet}
+          onChange={(e) => setSelectedNet(e.target.value)}
+          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 focus:border-blue-500 focus:outline-none"
+        >
+          <option value="all">Net: All</option>
+          {interfaces.map((iface) => (
+            <option key={iface.name} value={iface.name}>
+              Net: {iface.name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* aaPanel-style 4-column summary pill bar */}
+      <div className="mb-3 grid grid-cols-2 gap-3 rounded-lg bg-slate-50 px-4 py-2.5 sm:grid-cols-4">
+        {tab === "traffic" ? (
+          <>
+            <div className="text-center">
+              <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
+                <span className="inline-flex h-2.5 w-2.5 items-center justify-center rounded-full bg-blue-100">
+                  <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />
+                </span>
+                Upstream
+              </div>
+              <div className="mt-0.5 text-xs font-semibold text-slate-800">
+                {formatBytes(latest?.upRate ?? 0)}/s
+              </div>
+            </div>
+            <div className="text-center">
+              <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
+                <span className="inline-flex h-2.5 w-2.5 items-center justify-center rounded-full bg-orange-100">
+                  <span className="h-1.5 w-1.5 rounded-full bg-orange-400" />
+                </span>
+                Downstream
+              </div>
+              <div className="mt-0.5 text-xs font-semibold text-slate-800">
+                {formatBytes(latest?.downRate ?? 0)}/s
+              </div>
+            </div>
+            <div className="text-center">
+              <div className="text-[11px] text-slate-500">Total sent</div>
+              <div className="mt-0.5 text-xs font-semibold text-slate-800">
+                {formatBytes(totalSent)}
+              </div>
+            </div>
+            <div className="text-center">
+              <div className="text-[11px] text-slate-500">Total received</div>
+              <div className="mt-0.5 text-xs font-semibold text-slate-800">
+                {formatBytes(totalRecv)}
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="text-center">
+              <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
+                <span className="inline-flex h-2.5 w-2.5 items-center justify-center rounded-full bg-blue-100">
+                  <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />
+                </span>
+                Read
+              </div>
+              <div className="mt-0.5 text-xs font-semibold text-slate-800">
+                {formatBytes(latest?.readRate ?? 0)}/s
+              </div>
+            </div>
+            <div className="text-center">
+              <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
+                <span className="inline-flex h-2.5 w-2.5 items-center justify-center rounded-full bg-orange-100">
+                  <span className="h-1.5 w-1.5 rounded-full bg-orange-400" />
+                </span>
+                Write
+              </div>
+              <div className="mt-0.5 text-xs font-semibold text-slate-800">
+                {formatBytes(latest?.writeRate ?? 0)}/s
+              </div>
+            </div>
+            <div className="text-center">
+              <div className="text-[11px] text-slate-500">CPU Load</div>
+              <div className="mt-0.5 text-xs font-semibold text-slate-800">
+                {mon ? `${mon.loadAvg[0]} (${mon.cpus} core)` : "—"}
+              </div>
+            </div>
+            <div className="text-center">
+              <div className="text-[11px] text-slate-500">RAM Used</div>
+              <div className="mt-0.5 text-xs font-semibold text-slate-800">
+                {mon ? `${mon.memory.usedGb} / ${mon.memory.totalGb} GB` : "—"}
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Smooth bezier area chart: crisp HTML axes + dots (never stretched/gepeng!) */}
+      <div className="w-full">
+        <div className="flex items-stretch gap-2">
+          {/* Crisp HTML Y-axis labels */}
+          <div className="flex w-10 shrink-0 flex-col justify-between py-0.5 text-right text-[11px] font-medium text-slate-500 tabular-nums">
+            {[...ticks].reverse().map((t) => (
+              <span key={t} className="leading-none">
+                {formatAxisVal(niceMax * t)}
+              </span>
+            ))}
+          </div>
+
+          {/* Chart plot area */}
+          <div className="relative h-56 flex-1 min-w-0 overflow-hidden">
+            {/* Dashed horizontal gridlines */}
+            {ticks.map((t) => (
+              <div
+                key={t}
+                style={{ top: `${(1 - t) * 100}%` }}
+                className={`pointer-events-none absolute inset-x-0 border-t ${
+                  t === 0
+                    ? "border-slate-300"
+                    : "border-dashed border-slate-200"
+                }`}
+              />
+            ))}
+
+            {/* Single locked container: SVG curve + dots slide RIGHT→LEFT together (always 100% synced!) */}
+            <div
+              key={`${tab}-${selectedNet}-${latest?.timestamp ?? 0}`}
+              className={`absolute inset-0 ${
+                samples.length > 2 ? "traffic-slide-left" : "traffic-chart-reveal"
+              }`}
+            >
+              <svg
+                className="absolute inset-0 h-full w-full"
+                viewBox={`0 0 ${chartRight} ${chartBottom}`}
+                preserveAspectRatio="none"
+                role="img"
+                aria-label="Grafik Traffic dan Disk IO server"
+              >
+                <defs>
+                  <linearGradient id="aaBlueFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#2563eb" stopOpacity="0.30" />
+                    <stop offset="100%" stopColor="#2563eb" stopOpacity="0.02" />
+                  </linearGradient>
+                  <linearGradient id="aaOrangeFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#fb923c" stopOpacity="0.28" />
+                    <stop offset="100%" stopColor="#fb923c" stopOpacity="0.02" />
+                  </linearGradient>
+                  <linearGradient id="aaWaveSheen" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stopColor="#ffffff" stopOpacity="0" />
+                    <stop offset="50%" stopColor="#ffffff" stopOpacity="0.35" />
+                    <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+                  </linearGradient>
+                </defs>
+
+                {area1 && (
+                  <path d={area1} fill="url(#aaBlueFill)" />
+                )}
+                {area2 && (
+                  <path d={area2} fill="url(#aaOrangeFill)" />
+                )}
+
+                <rect
+                  x={chartLeft}
+                  y={chartTop}
+                  width={chartW * 0.4}
+                  height={chartH}
+                  fill="url(#aaWaveSheen)"
+                  className="traffic-wave-shimmer"
+                />
+
+                {line1 && (
+                  <path
+                    d={line1}
+                    fill="none"
+                    stroke="#2563eb"
+                    strokeWidth="2.5"
+                    vectorEffect="non-scaling-stroke"
+                    strokeLinecap="round"
+                  />
+                )}
+                {line2 && (
+                  <path
+                    d={line2}
+                    fill="none"
+                    stroke="#fb923c"
+                    strokeWidth="2.5"
+                    vectorEffect="non-scaling-stroke"
+                    strokeLinecap="round"
+                  />
+                )}
+              </svg>
+
+              {/* Perfectly round HTML dot markers + live pulse (locked to curve) */}
+              {p1.map((pt, i) => {
+                const isLast = i === p1.length - 1;
+                return (
+                  <div
+                    key={`d1-${i}`}
+                    style={{
+                      left: `${(pt.x / chartRight) * 100}%`,
+                      top: `${(pt.y / chartBottom) * 100}%`,
+                    }}
+                    className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+                  >
+                    {isLast && (
+                      <span className="absolute inset-0 h-3 w-3 -translate-x-[2px] -translate-y-[2px] rounded-full bg-blue-500 opacity-60 animate-ping" />
+                    )}
+                    <span className="block h-2 w-2 rounded-full bg-blue-600 ring-2 ring-white" />
+                  </div>
+                );
+              })}
+              {p2.map((pt, i) => {
+                const isLast = i === p2.length - 1;
+                return (
+                  <div
+                    key={`d2-${i}`}
+                    style={{
+                      left: `${(pt.x / chartRight) * 100}%`,
+                      top: `${(pt.y / chartBottom) * 100}%`,
+                    }}
+                    className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+                  >
+                    {isLast && (
+                      <span className="absolute inset-0 h-3 w-3 -translate-x-[2px] -translate-y-[2px] rounded-full bg-orange-400 opacity-60 animate-ping" />
+                    )}
+                    <span className="block h-2 w-2 rounded-full bg-orange-400 ring-2 ring-white" />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Crisp HTML X-axis timestamps */}
+        <div className="mt-2 ml-12 flex items-center justify-between text-[11px] font-medium text-slate-500 tabular-nums">
+          {samples.length === 0 ? (
+            <span>Menunggu sampel...</span>
+          ) : (
+            samples.map((s, i) => {
+              if (i % xLabelStep !== 0 && i !== samples.length - 1) return null;
+              return (
+                <span key={`tx-${i}`} className="whitespace-nowrap">
+                  {s.time}
+                </span>
+              );
+            })
+          )}
+        </div>
+
+        <div className="mt-1.5 flex items-center justify-between px-1 text-[11px] text-slate-400">
+          <span>Satuan grafik: KB/s</span>
+          {samples.length < 2 && <span>Mengumpulkan sampel real-time...</span>}
         </div>
       </div>
-      <div className="mt-2 text-xs font-bold text-slate-800">{label}</div>
-      <div className="text-[11px] text-slate-500">{sublabel}</div>
     </div>
   );
 }
@@ -102,11 +546,13 @@ export default function ToolsView() {
   const [mon, setMon] = useState<MonitorData | null>(() =>
     getCached<MonitorData>("monitor")
   );
+  const [trend, setTrend] = useState<MonitorSample[]>([]);
   const [loading, setLoading] = useState(() => !getCached("dashboard"));
 
   useEffect(() => {
     let active = true;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let quickTimer: ReturnType<typeof setTimeout> | null = null;
 
     const fetchMonitor = () => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") {
@@ -118,6 +564,44 @@ export default function ToolsView() {
             const mData = (await mRes.json()) as MonitorData;
             setMon(mData);
             setCached("monitor", mData);
+            setTrend((samples) => {
+              const now = mData.timestamp || Date.now();
+              const txBytes = mData.network?.totalTxBytes ?? 0;
+              const rxBytes = mData.network?.totalRxBytes ?? 0;
+              const diskReadBytes = mData.diskIo?.readBytes ?? 0;
+              const diskWriteBytes = mData.diskIo?.writeBytes ?? 0;
+              const prev = samples.at(-1);
+              const dtSec = prev ? Math.max(1, (now - prev.timestamp) / 1000) : 1;
+
+              return [
+                ...samples.slice(-11),
+                {
+                  time: new Date(now).toLocaleTimeString("id-ID", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    second: "2-digit",
+                  }),
+                  timestamp: now,
+                  txBytes,
+                  rxBytes,
+                  upRate: prev ? Math.max(0, (txBytes - prev.txBytes) / dtSec) : 0,
+                  downRate: prev ? Math.max(0, (rxBytes - prev.rxBytes) / dtSec) : 0,
+                  diskReadBytes,
+                  diskWriteBytes,
+                  readRate: prev
+                    ? Math.max(0, (diskReadBytes - prev.diskReadBytes) / dtSec)
+                    : 0,
+                  writeRate: prev
+                    ? Math.max(0, (diskWriteBytes - prev.diskWriteBytes) / dtSec)
+                    : 0,
+                  load: Math.min(
+                    100,
+                    Math.round((mData.loadAvg[0] / Math.max(1, mData.cpus)) * 100)
+                  ),
+                  memory: mData.memory.percent,
+                },
+              ];
+            });
           }
         })
         .catch(() => {});
@@ -138,6 +622,7 @@ export default function ToolsView() {
           setCached("me", { user: json.user, demoMode: json.demoMode });
           if (json.user.role === "admin") {
             fetchMonitor();
+            quickTimer = setTimeout(fetchMonitor, 1500);
             pollTimer = setInterval(fetchMonitor, 5000);
           }
         }
@@ -148,6 +633,7 @@ export default function ToolsView() {
 
     return () => {
       active = false;
+      if (quickTimer) clearTimeout(quickTimer);
       if (pollTimer) clearInterval(pollTimer);
     };
   }, [router]);
@@ -198,16 +684,20 @@ export default function ToolsView() {
       ? Math.min(100, Math.round((data.stats.databases / data.stats.databasesLimit) * 100))
       : Math.min(100, data.stats.databases * 10);
 
-  const softwareList = mon
-    ? mon.services.slice(0, 6).map((s) => ({ name: s.name, active: s.active }))
-    : [
-      { name: "Nginx Web Server", active: true },
-      { name: "MariaDB Database", active: true },
-      { name: "PHP 8.2 / 8.3 / 8.4", active: true },
-      { name: "SSH / SFTP", active: true },
-      { name: "Fail2ban Security", active: true },
-      { name: "Cloudflare Tunnel", active: true },
-    ];
+  const serviceLabels: Record<string, string> = {
+    nginx: "Nginx",
+    mariadb: "MariaDB",
+    "php8.2-fpm": "PHP 8.2 FPM",
+    "php8.3-fpm": "PHP 8.3 FPM",
+    "php8.4-fpm": "PHP 8.4 FPM",
+    cloudflared: "Cloudflare Tunnel",
+    hostpanel: "Hosting Panel",
+    fail2ban: "Fail2ban",
+  };
+  const softwareList = mon?.services.slice(0, 6).map((service) => ({
+    name: serviceLabels[service.name] || service.name,
+    active: service.active,
+  }));
 
   const overviewCards = [
     { label: "Website", count: data.stats.webDomains, href: "/domains", icon: Globe },
@@ -220,9 +710,86 @@ export default function ToolsView() {
     { title: "Files", desc: "Upload & edit kode", href: "/files", icon: FolderOpen },
     { title: "Git™", desc: "Clone & pull repo", href: "/git", icon: GitBranch },
     { title: "Terminal", desc: "Akses bash SSH", href: "/terminal", icon: Terminal },
-    { title: "Error Logs", desc: "laravel.log & error", href: "/logs", icon: FileText },
     { title: "MultiPHP", desc: "PHP 8.2 / 8.3 / 8.4", href: "/domains", icon: Code2 },
   ];
+
+  const metricCards = isAdmin
+    ? [
+        {
+          label: "CPU Load",
+          value: mon
+            ? `${Math.min(100, Math.round((mon.loadAvg[0] / Math.max(1, mon.cpus)) * 100))}%`
+            : "—",
+          detail: `Load average ${mon?.loadAvg[0] ?? "—"}`,
+          percent: mon
+            ? Math.min(100, Math.round((mon.loadAvg[0] / Math.max(1, mon.cpus)) * 100))
+            : undefined,
+          icon: Activity,
+        },
+        {
+          label: "RAM",
+          value: mon ? `${mon.memory.percent}%` : "—",
+          detail: mon ? `${mon.memory.usedGb} / ${mon.memory.totalGb} GB` : "Memuat data",
+          percent: mon?.memory.percent,
+          icon: Server,
+        },
+        {
+          label: "Disk /",
+          value: mon ? `${mon.disk.percent}%` : "—",
+          detail: mon ? `${mon.disk.usedGb} / ${mon.disk.totalGb} GB` : "Memuat data",
+          percent: mon?.disk.percent,
+          icon: HardDrive,
+        },
+        {
+          label: "Websites",
+          value: String(data.stats.webDomains),
+          detail: "Domain terdaftar",
+          icon: Globe,
+        },
+        {
+          label: "Databases",
+          value: String(data.stats.databases),
+          detail: "Database terdaftar",
+          icon: Database,
+        },
+      ]
+    : [
+        {
+          label: "Websites",
+          value: String(data.stats.webDomains),
+          detail: "Domain terdaftar",
+          percent: data.stats.webDomainsLimit > 0 ? domainPct : undefined,
+          icon: Globe,
+        },
+        {
+          label: "Databases",
+          value: String(data.stats.databases),
+          detail: "Database terdaftar",
+          percent: data.stats.databasesLimit > 0 ? dbPct : undefined,
+          icon: Database,
+        },
+        {
+          label: "Disk usage",
+          value: isUnlimitedDisk ? "Unlimited" : `${diskPct}%`,
+          detail: isUnlimitedDisk
+            ? `${data.stats.diskUsedMb} MB digunakan`
+            : `${data.stats.diskUsedMb} / ${data.stats.diskQuotaMb} MB`,
+          percent: isUnlimitedDisk ? undefined : diskPct,
+          icon: HardDrive,
+        },
+        {
+          label: "Cron jobs",
+          value: String(data.stats.cronJobs),
+          detail: "Jadwal tersimpan",
+          icon: Clock,
+        },
+        {
+          label: "Backups",
+          value: String(data.stats.backups),
+          detail: "Backup tersimpan",
+          icon: Archive,
+        },
+      ];
 
   return (
     <PanelShell user={data.user} demoMode={data.demoMode}>
@@ -252,7 +819,7 @@ export default function ToolsView() {
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shrink-0"
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-emerald-700 text-white text-xs font-semibold shrink-0"
               >
                 <MessageCircle className="w-4 h-4" />
                 Konfirmasi via WA
@@ -278,7 +845,7 @@ export default function ToolsView() {
                 href="https://wa.me/6289650011916"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shrink-0"
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-emerald-700 text-white text-xs font-semibold shrink-0"
               >
                 <MessageCircle className="w-4 h-4" />
                 Hubungi Admin
@@ -351,7 +918,7 @@ export default function ToolsView() {
                 </span>
               </div>
             ) : (
-              <div className="mb-5 px-4 py-3 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="mb-5 px-4 py-3 rounded-2xl bg-blue-50 border border-blue-200 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs sm:text-sm text-emerald-900">
                   <CheckCircle2 className="w-4.5 h-4.5 text-emerald-600 shrink-0" />
                   <span>
@@ -361,7 +928,7 @@ export default function ToolsView() {
                       : "."}
                   </span>
                 </div>
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-600 text-white">
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-600 text-white">
                   {data.cfStatus === "active" ? "Domain & DNS Aktif" : "Domain Aktif"}
                 </span>
               </div>
@@ -435,7 +1002,7 @@ export default function ToolsView() {
               )}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-emerald-700 text-white text-xs font-semibold shrink-0"
             >
               <MessageCircle className="w-4 h-4" />
               Perpanjang via WA
@@ -443,225 +1010,172 @@ export default function ToolsView() {
           </div>
         )}
 
-      {/* Top Row: Sys Status + Disk (aaPanel Style) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 mb-5">
-        <section className="xl:col-span-8 bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
-          <div className="flex items-center justify-between mb-5">
-            <h2 className="text-sm font-bold text-slate-800">Sys Status</h2>
-            <span className="text-xs text-slate-500 flex items-center gap-2">
-              {data.user.role === "admin" && mon ? (
-                <>
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    Live
-                  </span>
-                  <span>
-                    {`Uptime: ${Math.floor(mon.uptimeSeconds / 86400)}h ${Math.floor(
-                      (mon.uptimeSeconds % 86400) / 3600
-                    )}j ${Math.floor((mon.uptimeSeconds % 3600) / 60)}m`}
-                  </span>
-                </>
-              ) : (
-                `Akun: ${data.stats.username} • Paket: ${formatPackageLabel(data.stats.package)}${
-                    data.hostingExpiresAt
-                      ? ` • Aktif s/d ${new Date(data.hostingExpiresAt).toLocaleDateString("id-ID", {
-                          day: "2-digit",
-                          month: "short",
-                          year: "numeric",
-                        })}${
-                          typeof data.hostingDaysLeft === "number"
-                            ? data.hostingDaysLeft <= 0
-                              ? " (Expired)"
-                              : ` (${data.hostingDaysLeft} hr lagi)`
-                            : ""
-                        }`
-                      : ""
-                  }`
-              )}
+      <div className="mb-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-5">
+        {metricCards.map((card) => (
+          <MetricCard key={card.label} {...card} />
+        ))}
+      </div>
+
+      <section className="mb-3 rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="text-xs font-semibold text-slate-800">Overview</h2>
+          {isAdmin && mon && (
+            <span className="text-[10px] text-slate-400">
+              Uptime {Math.floor(mon.uptimeSeconds / 86400)}h{" "}
+              {Math.floor((mon.uptimeSeconds % 86400) / 3600)}j{" "}
+              {Math.floor((mon.uptimeSeconds % 3600) / 60)}m
+            </span>
+          )}
+        </div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          {overviewCards.map((card) => {
+            const Icon = card.icon;
+            return (
+              <button
+                key={card.label}
+                type="button"
+                onClick={() => go(card.href)}
+                className="group flex items-center justify-between rounded-md border border-slate-100 bg-white px-3 py-2.5 text-left transition-colors hover:border-blue-200 hover:bg-blue-50/40"
+              >
+                <div>
+                  <div className="text-[11px] font-medium text-slate-500">{card.label}</div>
+                  <div className="mt-1 text-sm font-semibold text-slate-800 group-hover:text-[#1d4ed8]">
+                    {card.count}
+                  </div>
+                </div>
+                <Icon className="h-4 w-4 text-[#2563eb]" />
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <div className="grid grid-cols-1 gap-2.5 xl:grid-cols-12">
+        <section className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm xl:col-span-5">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-xs font-semibold text-slate-800">
+              {isAdmin ? "Software" : "Quick access"}
+            </h2>
+            <span className="text-[10px] text-slate-400">
+              {isAdmin ? "Service status" : "Hosting tools"}
             </span>
           </div>
-
-          {data.user.role === "admin" && mon ? (
-            <div className="grid grid-cols-3 gap-4">
-              <RingGauge
-                label="Load Status"
-                sublabel={`Load: ${mon.loadAvg[0]}`}
-                percent={Math.min(100, Math.round((mon.loadAvg[0] / Math.max(1, mon.cpus)) * 100))}
-                color="#2563eb"
-              />
-              <RingGauge
-                label={`${mon.cpus} Core(s)`}
-                sublabel="CPU usage"
-                percent={Math.min(100, Math.round(mon.loadAvg[1] * 25))}
-                color="#0ea5e9"
-              />
-              <RingGauge
-                label={`${mon.memory.usedGb} / ${mon.memory.totalGb} GB`}
-                sublabel="RAM usage"
-                percent={mon.memory.percent}
-                color="#2563eb"
-              />
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-4">
-              {isUnlimitedDisk ? (
-                <div className="flex flex-col items-center">
-                  <div className="relative w-24 h-24">
-                    <svg className="w-24 h-24" viewBox="0 0 96 96">
-                      <circle cx="48" cy="48" r="38" fill="none" stroke="#dbeafe" strokeWidth="8" />
-                    </svg>
-                    <div className="absolute inset-0 flex items-center justify-center">
-                      <span className="text-3xl font-extrabold text-blue-600">∞</span>
+          {isAdmin ? (
+            softwareList && softwareList.length > 0 ? (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {softwareList.map((service) => (
+                  <div
+                    key={service.name}
+                    className="flex min-h-20 flex-col justify-between rounded-md border border-slate-100 p-2.5"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Server className="h-4 w-4 shrink-0 text-[#2563eb]" />
+                      <span className="truncate text-[11px] font-medium text-slate-700">
+                        {service.name}
+                      </span>
                     </div>
+                    <span
+                      className={`mt-2 inline-flex items-center gap-1 text-[10px] ${
+                        service.active ? "text-blue-700" : "text-red-600"
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          service.active ? "bg-blue-500" : "bg-red-500"
+                        }`}
+                      />
+                      {service.active ? "Running" : "Stopped"}
+                    </span>
                   </div>
-                  <div className="mt-2 text-xs font-bold text-slate-800">Disk Usage</div>
-                  <div className="text-[11px] text-slate-500">{data.stats.diskUsedMb} MB / Unlimited</div>
-                </div>
-              ) : (
-                <RingGauge
-                  label="Disk Usage"
-                  sublabel={`${data.stats.diskUsedMb} / ${data.stats.diskQuotaMb} MB`}
-                  percent={diskPct}
-                  color="#2563eb"
-                />
-              )}
-              <RingGauge
-                label="Databases"
-                sublabel={`${data.stats.databases} MariaDB`}
-                percent={dbPct}
-                color="#10b981"
-              />
+                ))}
+              </div>
+            ) : (
+              <div className="flex min-h-28 items-center justify-center text-xs text-slate-400">
+                Mengambil status layanan...
+              </div>
+            )
+          ) : (
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {quickTools.map((tool) => {
+                const Icon = tool.icon;
+                return (
+                  <Link
+                    key={tool.title}
+                    href={tool.href}
+                    onClick={(event) => {
+                      if (spa) {
+                        event.preventDefault();
+                        spa.navigate(tool.href);
+                      }
+                    }}
+                    className="group flex min-h-20 flex-col justify-between rounded-md border border-slate-100 p-2.5 transition-colors hover:border-blue-200 hover:bg-blue-50/40"
+                  >
+                    <Icon className="h-4 w-4 text-[#2563eb]" />
+                    <span className="mt-2 text-[11px] font-medium text-slate-700 group-hover:text-[#1d4ed8]">
+                      {tool.title}
+                    </span>
+                    <span className="text-[9px] text-slate-400">{tool.desc}</span>
+                  </Link>
+                );
+              })}
             </div>
           )}
         </section>
 
-        <section className="xl:col-span-4 bg-white rounded-2xl border border-slate-200 p-6 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
-              <HardDrive className="w-4 h-4 text-blue-600" />
-              Disk
-            </h2>
-            <span className="text-xs text-slate-500">
-              {data.primaryDomain !== "-" ? data.primaryDomain : "/"}
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between gap-4 my-2">
-            <div>
-              <div className="text-3xl font-extrabold text-blue-600">
-                {isUnlimitedDisk ? "Unlimited" : `${diskPct}%`}
-              </div>
-              <div className="text-xs text-slate-500 mt-1">
-                {isAdmin && mon
-                  ? `${mon.disk.usedGb} / ${mon.disk.totalGb} GB`
-                  : `${data.stats.diskUsedMb} MB / ${data.stats.diskQuotaMb > 0
-                    ? data.stats.diskQuotaMb >= 1024
-                      ? `${(data.stats.diskQuotaMb / 1024).toFixed(0)} GB`
-                      : `${data.stats.diskQuotaMb} MB`
-                    : "Unlimited"
-                  }`}
-              </div>
-            </div>
-            <div className="w-14 h-14 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center">
-              <Cloud className="w-7 h-7" />
-            </div>
-          </div>
-
-          <div className="h-2 bg-slate-100 rounded-full overflow-hidden mt-3">
-            <div
-              className="h-full bg-blue-600 rounded-full transition-all duration-500"
-              style={{ width: `${isUnlimitedDisk ? 100 : diskPct}%` }}
-            />
-          </div>
-        </section>
-      </div>
-
-      {/* Middle Row: Overview Counters */}
-      <section className="bg-white rounded-2xl border border-slate-200 p-5 mb-5 shadow-xs">
-        <h2 className="text-sm font-bold text-slate-800 mb-4">Overview</h2>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {overviewCards.map((card) => (
-            <button
-              key={card.label}
-              type="button"
-              onClick={() => go(card.href)}
-              className="p-4 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-blue-50/70 hover:border-blue-200 transition-all text-left group cursor-pointer"
-            >
-              <div className="text-xs font-medium text-slate-500">{card.label}</div>
-              <div className="mt-2 flex items-center justify-between">
-                <span className="text-2xl font-extrabold text-slate-800 group-hover:text-blue-700">
-                  {card.count}
-                </span>
-                <span className="w-7 h-7 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-400 group-hover:text-blue-600 group-hover:border-blue-200">
-                  <ChevronRight className="w-4 h-4" />
+        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm xl:col-span-7">
+          {isAdmin ? (
+            <ResourceChart samples={trend} mon={mon} />
+          ) : (
+            <>
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                  <Activity className="h-4 w-4 text-[#2563eb]" />
+                  Resource usage
+                </h2>
+                <span className="text-[10px] text-slate-400">
+                  {data.primaryDomain}
                 </span>
               </div>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {/* Bottom Row: Software + Quick Tools */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        <section className="xl:col-span-6 bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
-          <h2 className="text-sm font-bold text-slate-800 mb-4">Software &amp; Services</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            {softwareList.map((sw) => (
-              <div
-                key={sw.name}
-                className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 flex flex-col items-center justify-center text-center gap-2"
-              >
-                <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-                  <Server className="w-4.5 h-4.5" />
-                </div>
-                <div className="text-xs font-semibold text-slate-800 leading-tight">
-                  {sw.name}
-                </div>
-                <span
-                  className={`inline-flex items-center gap-1 text-[11px] font-semibold ${sw.active ? "text-emerald-600" : "text-red-600"
-                    }`}
-                >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${sw.active ? "bg-emerald-500" : "bg-red-500"
-                      }`}
-                  />
-                  {sw.active ? "Running" : "Stopped"}
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="xl:col-span-6 bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
-          <h2 className="text-sm font-bold text-slate-800 mb-4">Quick Tools</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            {quickTools.map((tool) => {
-              const Icon = tool.icon;
-              return (
-                <Link
-                  key={tool.title}
-                  href={tool.href}
-                  onClick={(e) => {
-                    if (spa) {
-                      e.preventDefault();
-                      spa.navigate(tool.href);
-                    }
-                  }}
-                  className="p-4 rounded-xl border border-slate-200 hover:border-blue-300 hover:bg-blue-50/50 transition-all group flex flex-col items-start gap-2"
-                >
-                  <div className="w-9 h-9 rounded-xl bg-blue-50 group-hover:bg-blue-600 text-blue-600 group-hover:text-white flex items-center justify-center transition-colors">
-                    <Icon className="w-4 h-4" />
+              <div className="space-y-4 py-1">
+              {[
+                {
+                  label: "Disk usage",
+                  value: isUnlimitedDisk
+                    ? `${data.stats.diskUsedMb} MB / Unlimited`
+                    : `${data.stats.diskUsedMb} / ${data.stats.diskQuotaMb} MB`,
+                  percent: isUnlimitedDisk ? undefined : diskPct,
+                },
+                {
+                  label: "Websites",
+                  value: data.stats.webDomainsLimit > 0
+                    ? `${data.stats.webDomains} / ${data.stats.webDomainsLimit}`
+                    : `${data.stats.webDomains} terdaftar`,
+                  percent: data.stats.webDomainsLimit > 0 ? domainPct : undefined,
+                },
+                {
+                  label: "Databases",
+                  value: data.stats.databasesLimit > 0
+                    ? `${data.stats.databases} / ${data.stats.databasesLimit}`
+                    : `${data.stats.databases} terdaftar`,
+                  percent: data.stats.databasesLimit > 0 ? dbPct : undefined,
+                },
+              ].map((resource) => (
+                <div key={resource.label}>
+                  <div className="mb-1 flex items-center justify-between gap-2 text-[10px]">
+                    <span className="font-medium text-slate-600">{resource.label}</span>
+                    <span className="text-slate-500">{resource.value}</span>
                   </div>
-                  <div>
-                    <div className="text-sm font-bold text-slate-800 group-hover:text-blue-700">
-                      {tool.title}
-                    </div>
-                    <div className="text-[11px] text-slate-500 mt-0.5">{tool.desc}</div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className="h-full rounded-full bg-[#2563eb] transition-all"
+                      style={{ width: `${resource.percent ?? 0}%` }}
+                    />
                   </div>
-                </Link>
-              );
-            })}
-          </div>
+                </div>
+              ))}
+            </div>
+            </>
+          )}
         </section>
       </div>
     </PanelShell>

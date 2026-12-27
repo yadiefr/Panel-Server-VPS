@@ -140,17 +140,21 @@ export async function runUserCommand(opts: {
    ISOLATED PER-USER SFTP HELPERS
    =========================== */
 
+export function getUserWebRoot(username: string): string {
+  return `/home/${username}/web`;
+}
+
 export function normalizeUserPath(username: string, requested?: string): string {
-  const home = `/home/${username}`;
+  const webRoot = getUserWebRoot(username);
   if (!requested || !requested.trim() || requested.trim() === "~") {
-    return home;
+    return webRoot;
   }
-  const clean = requested.trim().replace(/^~(?=\/|$)/, home);
-  const resolved = path.posix.normalize(clean.startsWith("/") ? clean : `${home}/${clean}`);
-  if (resolved === home || resolved.startsWith(`${home}/`)) {
+  const clean = requested.trim().replace(/^~(?=\/|$)/, webRoot);
+  const resolved = path.posix.normalize(clean.startsWith("/") ? clean : `${webRoot}/${clean}`);
+  if (resolved === webRoot || resolved.startsWith(`${webRoot}/`)) {
     return resolved;
   }
-  return home;
+  return webRoot;
 }
 
 function formatMode(mode: number | undefined): string {

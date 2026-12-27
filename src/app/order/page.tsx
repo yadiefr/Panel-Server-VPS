@@ -286,12 +286,12 @@ export default function PublicOrderPage() {
                 <a
                   href={`https://wa.me/6289650011916?text=${encodeURIComponent(
                     `Halo Admin Cloud IF23, saya sudah membuat pesanan dengan detail:\n\n` +
-                      `Kode Order: ${createdOrder.id}\n` +
-                      `Domain: ${createdOrder.domain}\n` +
-                      `Paket: ${createdOrder.packageName}\n` +
-                      `Username Panel: ${createdOrder.username}\n` +
-                      `Total Tagihan: ${formatRp(createdOrder.totalPriceIdr)}\n\n` +
-                      `Mohon info pembayaran & aktivasi. Terima kasih!`
+                    `Kode Order: ${createdOrder.id}\n` +
+                    `Domain: ${createdOrder.domain}\n` +
+                    `Paket: ${createdOrder.packageName}\n` +
+                    `Username Panel: ${createdOrder.username}\n` +
+                    `Total Tagihan: ${formatRp(createdOrder.totalPriceIdr)}\n\n` +
+                    `Mohon info pembayaran & aktivasi. Terima kasih!`
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -550,7 +550,6 @@ export default function PublicOrderPage() {
                         required
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        placeholder="nama@email.com"
                         className="w-full h-10 px-3 text-sm rounded-lg border border-slate-300"
                       />
                     </div>
@@ -584,13 +583,12 @@ export default function PublicOrderPage() {
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         placeholder="Ulangi password"
-                        className={`w-full h-10 px-3 text-sm rounded-lg border ${
-                          confirmPassword && confirmPassword !== password
-                            ? "border-red-400 focus:border-red-500"
-                            : confirmPassword && confirmPassword === password
+                        className={`w-full h-10 px-3 text-sm rounded-lg border ${confirmPassword && confirmPassword !== password
+                          ? "border-red-400 focus:border-red-500"
+                          : confirmPassword && confirmPassword === password
                             ? "border-emerald-400 focus:border-emerald-500"
                             : "border-slate-300"
-                        }`}
+                          }`}
                       />
                       {confirmPassword && confirmPassword !== password && (
                         <p className="text-[11px] text-red-600 mt-1">
@@ -613,7 +611,6 @@ export default function PublicOrderPage() {
                         required
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
-                        placeholder="Nama sesuai identitas"
                         className="w-full h-10 px-3 text-sm rounded-lg border border-slate-300"
                       />
                     </div>
@@ -627,7 +624,6 @@ export default function PublicOrderPage() {
                         required
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
-                        placeholder="081234567890"
                         className="w-full h-10 px-3 text-sm rounded-lg border border-slate-300"
                       />
                     </div>
@@ -641,7 +637,6 @@ export default function PublicOrderPage() {
                         required
                         value={city}
                         onChange={(e) => setCity(e.target.value)}
-                        placeholder="mis. Karawang"
                         className="w-full h-10 px-3 text-sm rounded-lg border border-slate-300"
                       />
                     </div>
@@ -655,7 +650,6 @@ export default function PublicOrderPage() {
                         required
                         value={province}
                         onChange={(e) => setProvince(e.target.value)}
-                        placeholder="mis. Jawa Barat"
                         className="w-full h-10 px-3 text-sm rounded-lg border border-slate-300"
                       />
                     </div>
@@ -670,7 +664,6 @@ export default function PublicOrderPage() {
                           required
                           value={address}
                           onChange={(e) => setAddress(e.target.value)}
-                          placeholder="Jl. Contoh No. 123"
                           className="w-full h-10 px-3 text-sm rounded-lg border border-slate-300"
                         />
                       </div>
@@ -683,7 +676,6 @@ export default function PublicOrderPage() {
                           required
                           value={postalCode}
                           onChange={(e) => setPostalCode(e.target.value.replace(/[^0-9]/g, ""))}
-                          placeholder="41311"
                           className="w-full h-10 px-3 text-sm rounded-lg border border-slate-300"
                         />
                       </div>

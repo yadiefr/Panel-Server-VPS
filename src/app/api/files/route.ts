@@ -4,6 +4,7 @@ import { getSession, getSshPasswordFromCookie } from "@/lib/auth";
 import { changeWebDomainTemplate } from "@/lib/hestia";
 import {
   detectLaravelInDir,
+  getUserWebRoot,
   normalizeUserPath,
   runUserCommand,
   sftpMkdir,
@@ -15,6 +16,29 @@ import {
   shQuote,
   withSftp,
 } from "@/lib/ssh";
+
+const PROTECTED_DOMAIN_FOLDERS = new Set([
+  "cgi-bin",
+  "document_errors",
+  "logs",
+  "private",
+  "public_html",
+  "stats",
+]);
+
+function isProtectedSystemFolder(username: string, targetPath: string): boolean {
+  const home = `/home/${username}`;
+  const webRoot = getUserWebRoot(username);
+  if (targetPath === home || targetPath === webRoot) return true;
+  if (!targetPath.startsWith(`${webRoot}/`)) return false;
+  const rel = targetPath.slice(webRoot.length + 1).replace(/\/+$/, "");
+  const parts = rel.split("/").filter(Boolean);
+  // /home/<user>/web/<domain>
+  if (parts.length === 1) return true;
+  // /home/<user>/web/<domain>/<protected>
+  if (parts.length === 2 && PROTECTED_DOMAIN_FOLDERS.has(parts[1])) return true;
+  return false;
+}
 
 function isValidEntryName(name: string): boolean {
   const n = name.trim();
@@ -47,7 +71,7 @@ export async function GET(req: Request) {
 
     return NextResponse.json({
       path: currentPath,
-      home: `/home/${session.username}`,
+      home: getUserWebRoot(session.username),
       entries,
     });
   } catch (err) {
@@ -120,6 +144,12 @@ export async function POST(req: Request) {
           return NextResponse.json({ error: "Nama file/folder tidak valid." }, { status: 400 });
         }
         const oldTarget = normalizeUserPath(session.username, path.posix.join(dirPath, oldName));
+        if (isProtectedSystemFolder(session.username, oldTarget)) {
+          return NextResponse.json(
+            { error: `Folder sistem "${oldName}" dilindungi dan tidak dapat diubah namanya.` },
+            { status: 403 }
+          );
+        }
         const newTarget = normalizeUserPath(session.username, path.posix.join(dirPath, newName));
         await withSftp({ username: session.username, password }, (sftp) =>
           sftpRename(sftp, oldTarget, newTarget)
@@ -133,8 +163,11 @@ export async function POST(req: Request) {
           return NextResponse.json({ error: "Nama file/folder tidak valid." }, { status: 400 });
         }
         const target = normalizeUserPath(session.username, path.posix.join(dirPath, name));
-        if (target === `/home/${session.username}`) {
-          return NextResponse.json({ error: "Tidak boleh menghapus folder home." }, { status: 400 });
+        if (isProtectedSystemFolder(session.username, target)) {
+          return NextResponse.json(
+            { error: `Folder sistem "${name}" dilindungi dan tidak dapat dihapus.` },
+            { status: 403 }
+          );
         }
         if (body.isDir) {
           const res = await runUserCommand({

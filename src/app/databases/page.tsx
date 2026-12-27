@@ -25,6 +25,7 @@ export default function DatabasesPage() {
   const [dbName, setDbName] = useState("");
   const [dbUser, setDbUser] = useState("");
   const [dbPassword, setDbPassword] = useState("");
+  const [dbPasswordConfirm, setDbPasswordConfirm] = useState("");
   const [message, setMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [loading, setLoading] = useState(!cachedMe);
   const [submitting, setSubmitting] = useState(false);
@@ -98,6 +99,14 @@ export default function DatabasesPage() {
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     setMessage(null);
+    if (dbPassword.length < 8) {
+      setMessage({ type: "err", text: "Password database minimal 8 karakter." });
+      return;
+    }
+    if (dbPassword !== dbPasswordConfirm) {
+      setMessage({ type: "err", text: "Konfirmasi password tidak cocok. Silakan periksa kembali." });
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch("/api/databases", {
@@ -113,6 +122,7 @@ export default function DatabasesPage() {
       setDbName("");
       setDbUser("");
       setDbPassword("");
+      setDbPasswordConfirm("");
       setMessage({ type: "ok", text: "Database MariaDB berhasil dibuat." });
       await loadAll();
     } finally {
@@ -229,7 +239,7 @@ export default function DatabasesPage() {
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2">
-            <Database className="w-5 h-5 text-[#ff6c2c]" />
+            <Database className="w-5 h-5 text-blue-600" />
             MariaDB Databases
           </h1>
           <p className="text-sm text-slate-500">
@@ -251,7 +261,7 @@ export default function DatabasesPage() {
         <div
           className={`mb-4 px-4 py-2.5 rounded-lg text-sm border ${
             message.type === "ok"
-              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+              ? "bg-blue-50 border-blue-200 text-blue-800"
               : "bg-red-50 border-red-200 text-red-700"
           }`}
         >
@@ -261,8 +271,8 @@ export default function DatabasesPage() {
 
       <section className="bg-white rounded-xl border border-slate-200 p-5 mb-6 shadow-xs">
         <h2 className="text-sm font-bold text-slate-700 mb-3">Buat Database Baru</h2>
-        <form onSubmit={handleCreate} className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-3 flex">
+        <form onSubmit={handleCreate} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3">
+          <div className="lg:col-span-3 flex">
             <span className="inline-flex items-center px-2.5 text-xs bg-slate-100 border border-r-0 border-slate-300 rounded-l-lg text-slate-600">
               {prefix}
             </span>
@@ -272,10 +282,10 @@ export default function DatabasesPage() {
               value={dbName}
               onChange={(e) => setDbName(e.target.value)}
               placeholder="nama_db"
-              className="w-full px-3 py-2 text-sm rounded-r-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#ff6c2c]/30"
+              className="w-full px-3 py-2 text-sm rounded-r-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
             />
           </div>
-          <div className="md:col-span-3 flex">
+          <div className="lg:col-span-3 flex">
             <span className="inline-flex items-center px-2.5 text-xs bg-slate-100 border border-r-0 border-slate-300 rounded-l-lg text-slate-600">
               {prefix}
             </span>
@@ -285,26 +295,45 @@ export default function DatabasesPage() {
               value={dbUser}
               onChange={(e) => setDbUser(e.target.value)}
               placeholder="db_user"
-              className="w-full px-3 py-2 text-sm rounded-r-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#ff6c2c]/30"
+              className="w-full px-3 py-2 text-sm rounded-r-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
             />
           </div>
           <input
             type="password"
             required
+            minLength={8}
             value={dbPassword}
             onChange={(e) => setDbPassword(e.target.value)}
             placeholder="Password DB (min 8 karakter)"
-            className="md:col-span-3 px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#ff6c2c]/30"
+            className="lg:col-span-2 px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+          />
+          <input
+            type="password"
+            required
+            minLength={8}
+            value={dbPasswordConfirm}
+            onChange={(e) => setDbPasswordConfirm(e.target.value)}
+            placeholder="Konfirmasi Password DB"
+            className={`lg:col-span-2 px-3 py-2 text-sm rounded-lg border focus:outline-none focus:ring-2 ${
+              dbPasswordConfirm && dbPassword !== dbPasswordConfirm
+                ? "border-red-400 focus:ring-red-500/20 focus:border-red-500"
+                : "border-slate-300 focus:ring-blue-500/20 focus:border-blue-500"
+            }`}
           />
           <button
             type="submit"
-            disabled={submitting}
-            className="md:col-span-3 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#ff6c2c] hover:bg-[#e85a1c] text-white text-sm font-semibold disabled:opacity-60 cursor-pointer"
+            disabled={submitting || (Boolean(dbPasswordConfirm) && dbPassword !== dbPasswordConfirm)}
+            className="lg:col-span-2 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-60 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             {submitting ? "Membuat..." : "Buat Database"}
           </button>
         </form>
+        {dbPasswordConfirm && dbPassword !== dbPasswordConfirm && (
+          <p className="mt-2 text-xs text-red-600 font-medium">
+            Konfirmasi password tidak cocok dengan Password DB.
+          </p>
+        )}
       </section>
 
       <section className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
