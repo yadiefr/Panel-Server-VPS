@@ -4,10 +4,19 @@ import {
   checkDomainAvailability,
   isRegistrarConfigured,
 } from "@/lib/registrar";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 const PUBLIC_TLDS = [".my.id", ".id", ".web.id", ".biz.id", ".com"];
 
 export async function POST(req: Request) {
+  const rl = checkRateLimit(req, "public_check", 25, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: `Terlalu banyak pengecekan domain. Coba lagi dalam ${rl.retryAfterSec} detik.` },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    );
+  }
+
   if (!isRegistrarConfigured()) {
     return NextResponse.json(
       { error: "Layanan cek domain belum diaktifkan oleh admin." },

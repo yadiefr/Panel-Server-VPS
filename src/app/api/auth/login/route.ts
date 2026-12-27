@@ -1,9 +1,18 @@
 import { NextResponse } from "next/server";
-import { setSessionCookie, setSshPasswordCookie } from "@/lib/auth";
+import { safeStringEqual, setSessionCookie, setSshPasswordCookie } from "@/lib/auth";
 import { isDemoMode, verifyClientCredentials } from "@/lib/hestia";
 import { verifyPendingOrderCredentials } from "@/lib/orders";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 export async function POST(req: Request) {
+  const rl = checkRateLimit(req, "login", 10, 5 * 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: `Terlalu banyak percobaan login. Coba lagi dalam ${rl.retryAfterSec} detik.` },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    );
+  }
+
   try {
     const { username, password } = (await req.json()) as {
       username?: string;
@@ -22,7 +31,7 @@ export async function POST(req: Request) {
     const adminUser = (process.env.ADMIN_USERNAME || "admin").toLowerCase();
     const adminPass = process.env.ADMIN_PASSWORD || "";
 
-    if (user === adminUser && adminPass && pass === adminPass) {
+    if (user === adminUser && adminPass && safeStringEqual(pass, adminPass)) {
       await setSessionCookie({ username: adminUser, role: "admin" });
       return NextResponse.json({
         user: { username: adminUser, role: "admin" },

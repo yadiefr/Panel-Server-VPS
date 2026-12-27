@@ -7,7 +7,19 @@ const SSH_COOKIE_NAME = "hp_ssh";
 const MAX_AGE_SECONDS = 60 * 60 * 24; // 24 hours
 
 function getSecret(): string {
-  return process.env.SESSION_SECRET || "hostpanel-fallback-secret-change-me";
+  const secret = process.env.SESSION_SECRET?.trim();
+  if (secret && secret.length >= 16) return secret;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("SESSION_SECRET wajib diatur di .env.local (minimal 16 karakter).");
+  }
+  return "dev-only-insecure-secret-do-not-use-in-prod";
+}
+
+export function safeStringEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
 }
 
 function getCipherKey(): Buffer {
@@ -98,6 +110,7 @@ export function verifySessionToken(token: string | undefined): SessionUser | nul
       username: data.username,
       role: data.role,
       email: data.email,
+      ...(data.pendingOrder ? { pendingOrder: data.pendingOrder } : {}),
     };
   } catch {
     return null;

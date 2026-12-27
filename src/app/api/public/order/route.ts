@@ -11,8 +11,17 @@ import {
   isRegistrarConfigured,
 } from "@/lib/registrar";
 import { sendTelegramAlert } from "@/lib/telegram";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 export async function POST(req: Request) {
+  const rl = checkRateLimit(req, "public_order", 5, 10 * 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: `Terlalu banyak pesanan dalam waktu singkat. Coba lagi dalam ${rl.retryAfterSec} detik.` },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    );
+  }
+
   if (!isRegistrarConfigured()) {
     return NextResponse.json(
       { error: "Pemesanan domain otomatis belum diaktifkan." },
