@@ -19,7 +19,6 @@ import {
   HardDrive,
   MessageCircle,
   Server,
-  ShieldCheck,
   Terminal,
   XCircle,
 } from "lucide-react";
@@ -106,6 +105,24 @@ export default function ToolsView() {
   const [loading, setLoading] = useState(() => !getCached("dashboard"));
 
   useEffect(() => {
+    let active = true;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+
+    const fetchMonitor = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
+      fetch("/api/admin/monitoring")
+        .then(async (mRes) => {
+          if (mRes.ok && active) {
+            const mData = (await mRes.json()) as MonitorData;
+            setMon(mData);
+            setCached("monitor", mData);
+          }
+        })
+        .catch(() => {});
+    };
+
     fetch("/api/dashboard")
       .then(async (res) => {
         if (res.status === 401) {
@@ -115,22 +132,24 @@ export default function ToolsView() {
         return (await res.json()) as DashboardResponse;
       })
       .then((json) => {
-        if (json) {
+        if (json && active) {
           setData(json);
           setCached("dashboard", json);
           setCached("me", { user: json.user, demoMode: json.demoMode });
           if (json.user.role === "admin") {
-            fetch("/api/admin/monitoring").then(async (mRes) => {
-              if (mRes.ok) {
-                const mData = (await mRes.json()) as MonitorData;
-                setMon(mData);
-                setCached("monitor", mData);
-              }
-            });
+            fetchMonitor();
+            pollTimer = setInterval(fetchMonitor, 5000);
           }
         }
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+      if (pollTimer) clearInterval(pollTimer);
+    };
   }, [router]);
 
   function go(href: string) {
@@ -203,7 +222,6 @@ export default function ToolsView() {
     { title: "Terminal", desc: "Akses bash SSH", href: "/terminal", icon: Terminal },
     { title: "Error Logs", desc: "laravel.log & error", href: "/logs", icon: FileText },
     { title: "MultiPHP", desc: "PHP 8.2 / 8.3 / 8.4", href: "/domains", icon: Code2 },
-    { title: "Security", desc: "Proteksi & SSL", href: "/security", icon: ShieldCheck },
   ];
 
   return (
@@ -430,12 +448,21 @@ export default function ToolsView() {
         <section className="xl:col-span-8 bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
           <div className="flex items-center justify-between mb-5">
             <h2 className="text-sm font-bold text-slate-800">Sys Status</h2>
-            <span className="text-xs text-slate-500">
-              {data.user.role === "admin" && mon
-                ? `Uptime: ${Math.floor(mon.uptimeSeconds / 86400)}h ${Math.floor(
-                  (mon.uptimeSeconds % 86400) / 3600
-                )}j ${Math.floor((mon.uptimeSeconds % 3600) / 60)}m`
-                : `Akun: ${data.stats.username} • Paket: ${formatPackageLabel(data.stats.package)}${
+            <span className="text-xs text-slate-500 flex items-center gap-2">
+              {data.user.role === "admin" && mon ? (
+                <>
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    Live
+                  </span>
+                  <span>
+                    {`Uptime: ${Math.floor(mon.uptimeSeconds / 86400)}h ${Math.floor(
+                      (mon.uptimeSeconds % 86400) / 3600
+                    )}j ${Math.floor((mon.uptimeSeconds % 3600) / 60)}m`}
+                  </span>
+                </>
+              ) : (
+                `Akun: ${data.stats.username} • Paket: ${formatPackageLabel(data.stats.package)}${
                     data.hostingExpiresAt
                       ? ` • Aktif s/d ${new Date(data.hostingExpiresAt).toLocaleDateString("id-ID", {
                           day: "2-digit",
@@ -449,7 +476,8 @@ export default function ToolsView() {
                             : ""
                         }`
                       : ""
-                  }`}
+                  }`
+              )}
             </span>
           </div>
 

@@ -4,7 +4,6 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import {
-  Activity,
   Archive,
   Clock,
   Cloud,
@@ -19,7 +18,6 @@ import {
   Network,
   Search,
   Settings,
-  ShieldCheck,
   ShoppingBag,
   Terminal,
   Users,
@@ -48,7 +46,6 @@ const baseNav = [
   { href: "/terminal", label: "Terminal", icon: Terminal },
   { href: "/cron", label: "Cron", icon: Clock },
   { href: "/backups", label: "Backups", icon: Archive },
-  { href: "/security", label: "Security", icon: ShieldCheck },
 ];
 
 export default function PanelShell({
@@ -86,7 +83,6 @@ export default function PanelShell({
     user.role === "admin"
       ? [
         ...baseNav,
-        { href: "/monitor", label: "Monitor", icon: Activity },
         { href: "/reseller", label: "Order", icon: ShoppingBag },
         { href: "/admin", label: "Clients", icon: Users },
         { href: "/settings", label: "Settings", icon: Settings },

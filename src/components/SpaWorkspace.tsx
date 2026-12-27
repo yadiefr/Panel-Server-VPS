@@ -3,7 +3,6 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import {
-  Activity,
   Archive,
   Clock,
   Cloud,
@@ -18,7 +17,6 @@ import {
   Network,
   Search,
   Settings,
-  ShieldCheck,
   ShoppingBag,
   Terminal,
   Users,
@@ -37,8 +35,6 @@ import TerminalPage from "@/app/terminal/page";
 import CronPage from "@/app/cron/page";
 import LogsPage from "@/app/logs/page";
 import BackupsPage from "@/app/backups/page";
-import SecurityPage from "@/app/security/page";
-import MonitorPage from "@/app/monitor/page";
 import ResellerPage from "@/app/reseller/page";
 import SettingsPage from "@/app/settings/page";
 import AdminPage from "@/app/admin/page";
@@ -54,7 +50,6 @@ const baseNav = [
   { href: "/terminal", label: "Terminal", icon: Terminal },
   { href: "/cron", label: "Cron", icon: Clock },
   { href: "/backups", label: "Backups", icon: Archive },
-  { href: "/security", label: "Security", icon: ShieldCheck },
 ];
 
 export default function SpaWorkspace({ initialPath = "/" }: { initialPath?: string }) {
@@ -127,7 +122,6 @@ export default function SpaWorkspace({ initialPath = "/" }: { initialPath?: stri
     user.role === "admin"
       ? [
           ...baseNav,
-          { href: "/monitor", label: "Monitor", icon: Activity },
           { href: "/reseller", label: "Order", icon: ShoppingBag },
           { href: "/admin", label: "Clients", icon: Users },
           { href: "/settings", label: "Settings", icon: Settings },
@@ -162,12 +156,6 @@ export default function SpaWorkspace({ initialPath = "/" }: { initialPath?: stri
       break;
     case "/backups":
       activeView = <BackupsPage />;
-      break;
-    case "/security":
-      activeView = <SecurityPage />;
-      break;
-    case "/monitor":
-      activeView = user.role === "admin" ? <MonitorPage /> : <ToolsView />;
       break;
     case "/reseller":
       activeView = user.role === "admin" ? <ResellerPage /> : <ToolsView />;
