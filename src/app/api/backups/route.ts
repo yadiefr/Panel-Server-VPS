@@ -18,6 +18,9 @@ function isSafeBackupName(filename: string, username: string): boolean {
 export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (session.role === "domain_only") {
+    return NextResponse.json({ error: "Fitur hosting tidak tersedia untuk akun Domain Saja." }, { status: 403 });
+  }
   try {
     const [backups, stats] = await Promise.all([
       listBackups(session.username),
@@ -34,6 +37,9 @@ export async function GET() {
 export async function POST() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (session.role === "domain_only") {
+    return NextResponse.json({ error: "Fitur hosting tidak tersedia untuk akun Domain Saja." }, { status: 403 });
+  }
   try {
     const [backups, stats] = await Promise.all([
       listBackups(session.username),
@@ -59,6 +65,9 @@ export async function POST() {
 export async function PATCH(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (session.role === "domain_only") {
+    return NextResponse.json({ error: "Fitur hosting tidak tersedia untuk akun Domain Saja." }, { status: 403 });
+  }
   try {
     const { filename } = (await req.json()) as { filename?: string };
     const clean = (filename || "").trim();
@@ -76,6 +85,9 @@ export async function PATCH(req: Request) {
 export async function DELETE(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (session.role === "domain_only") {
+    return NextResponse.json({ error: "Fitur hosting tidak tersedia untuk akun Domain Saja." }, { status: 403 });
+  }
   try {
     const { searchParams } = new URL(req.url);
     const clean = (searchParams.get("file") || "").trim();

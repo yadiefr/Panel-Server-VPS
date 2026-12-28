@@ -1,4 +1,5 @@
 import { provisionDomainOnCloudflare } from "./cloudflare";
+import { upsertDomainOnlyUser } from "./domain-users";
 import { addClientAccount, addWebDomain } from "./hestia";
 import { setHostingExpiry } from "./hosting-billing";
 import {
@@ -63,7 +64,8 @@ export async function activateOrderById(
 
   const isAddon = order.orderType === "addon_domain";
   const isRenew = order.orderType === "renew_domain";
-  if (!isAddon && !isRenew && !order.password) {
+  const isDomainOnly = order.orderType === "domain_only";
+  if (!isAddon && !isRenew && !isDomainOnly && !order.password) {
     return {
       ok: false,
       error: "Password order tidak dapat didekripsi. Buat akun secara manual.",
@@ -173,9 +175,19 @@ export async function activateOrderById(
     return { ok: false, error: msg, statusCode: 400, logs };
   }
 
-  // 4. Create client hosting account (new_account) or attach addon domain to existing account
+  // 4. Create client hosting account (new_account), attach addon domain, or create domain-only login
   try {
-    if (isAddon) {
+    if (isDomainOnly) {
+      upsertDomainOnlyUser({
+        username: order.username,
+        email: order.email,
+        password: order.password || "",
+        domain: order.domain,
+      });
+      logs.push(
+        `Akun domain-only "${order.username}" aktif untuk mengelola DNS & Nameserver "${order.domain}" (tanpa akun hosting).`
+      );
+    } else if (isAddon) {
       await addWebDomain(order.username, order.domain, "8.3");
       logs.push(
         `Addon domain "${order.domain}" berhasil ditambahkan ke akun existing "${order.username}".`

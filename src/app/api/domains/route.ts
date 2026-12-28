@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSession, isValidDomain } from "@/lib/auth";
+import { getDomainOnlyUserDomains } from "@/lib/domain-users";
 import {
   deprovisionDomainFromCloudflare,
   provisionDomainOnCloudflare,
@@ -25,6 +26,23 @@ function findParentDomain(target: string, existingDomains: string[]): string | n
 export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (session.role === "domain_only") {
+    const owned = getDomainOnlyUserDomains(session.username);
+    return NextResponse.json({
+      domains: owned.map((domain) => ({
+        domain,
+        ip: "",
+        phpVersion: "-",
+        ssl: true,
+        diskMb: 0,
+        bandwidthMb: 0,
+        documentRoot: "",
+        suspended: false,
+      })),
+      supportedPhp: SUPPORTED_PHP_VERSIONS,
+      domainOnly: true,
+    });
+  }
   if (session.pendingOrder) {
     const latest = getLatestOrderByUsername(session.username);
     const po = latest || session.pendingOrder;
@@ -54,6 +72,12 @@ export async function GET() {
 export async function POST(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (session.role === "domain_only") {
+    return NextResponse.json(
+      { error: "Akun Domain Saja tidak memiliki akses hosting. Pesan paket hosting untuk menambah website." },
+      { status: 403 }
+    );
+  }
   try {
     const { domain, phpVersion } = (await req.json()) as {
       domain?: string;
@@ -108,6 +132,12 @@ export async function POST(req: Request) {
 export async function PATCH(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (session.role === "domain_only") {
+    return NextResponse.json(
+      { error: "Akun Domain Saja tidak memiliki akses konfigurasi PHP hosting." },
+      { status: 403 }
+    );
+  }
   try {
     const { domain, phpVersion } = (await req.json()) as {
       domain?: string;
@@ -132,6 +162,12 @@ export async function PATCH(req: Request) {
 export async function DELETE(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (session.role === "domain_only") {
+    return NextResponse.json(
+      { error: "Akun Domain Saja tidak dapat menghapus domain hosting dari sini." },
+      { status: 403 }
+    );
+  }
   try {
     const { domain } = (await req.json()) as { domain?: string };
     const cleanDomain = (domain || "").trim().toLowerCase();

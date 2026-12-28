@@ -17,6 +17,7 @@ import {
   Menu,
   Network,
   Search,
+  Server,
   Settings,
   ShoppingBag,
   Terminal,
@@ -48,6 +49,7 @@ export const primaryNav = [
 
 export const toolsNav = [
   { href: "/dns", label: "DNS Zone", icon: Network },
+  { href: "/nameservers", label: "Nameserver", icon: Server },
   { href: "/ftp", label: "FTP", icon: HardDrive },
   { href: "/git", label: "Git™", icon: GitBranch },
   { href: "/cron", label: "Cron", icon: Clock },
@@ -127,6 +129,32 @@ export default function PanelShell({
         </div>
 
         <nav className="flex-1 py-3 px-2.5 space-y-0.5 overflow-y-auto">
+          {user.role === "domain_only" ? (
+            [
+              { href: "/domains", label: "Domains", icon: Globe },
+              { href: "/dns", label: "DNS Zone", icon: Network },
+              { href: "/nameservers", label: "Nameserver", icon: Server },
+            ].map((item) => {
+              const Icon = item.icon;
+              const active = pathname.startsWith(item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMobileOpen(false)}
+                  className={`relative flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-all ${
+                    active
+                      ? "bg-blue-600 text-white shadow-sm shadow-blue-600/25"
+                      : "text-slate-600 hover:bg-blue-50 hover:text-blue-700"
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })
+          ) : (
+            <>
           {primaryNav.map((item) => {
             const Icon = item.icon;
             const active =
@@ -194,6 +222,8 @@ export default function PanelShell({
                   </Link>
                 );
               })}
+            </>
+          )}
             </>
           )}
         </nav>

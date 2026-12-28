@@ -1,4 +1,4 @@
-export type UserRole = "admin" | "client";
+export type UserRole = "admin" | "client" | "domain_only";
 
 export interface PendingOrderInfo {
   id: string;

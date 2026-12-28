@@ -25,6 +25,9 @@ export async function POST(req: Request) {
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  if (session.role === "domain_only") {
+    return NextResponse.json({ error: "Database tidak tersedia untuk akun Domain Saja." }, { status: 403 });
+  }
 
   const pmaBase = (
     process.env.NEXT_PUBLIC_PHPMYADMIN_URL ||

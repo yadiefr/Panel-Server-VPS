@@ -16,6 +16,7 @@ import {
   Menu,
   Network,
   Search,
+  Server,
   Settings,
   ShoppingBag,
   Terminal,
@@ -31,6 +32,7 @@ import WebsitePage from "@/app/website/page";
 import DomainsPage from "@/app/domains/page";
 import FtpPage from "@/app/ftp/page";
 import DnsZonePage from "@/app/dns/page";
+import NameserversPage from "@/app/nameservers/page";
 import DatabasesPage from "@/app/databases/page";
 import FilesPage from "@/app/files/page";
 import GitPage from "@/app/git/page";
@@ -54,6 +56,7 @@ const sidebarNav = [
 
 const toolsNav = [
   { href: "/dns", label: "DNS Zone", icon: Network },
+  { href: "/nameservers", label: "Nameserver", icon: Server },
   { href: "/ftp", label: "FTP", icon: HardDrive },
   { href: "/git", label: "Git™", icon: GitBranch },
   { href: "/cron", label: "Cron", icon: Clock },
@@ -134,6 +137,22 @@ export default function SpaWorkspace({ initialPath = "/" }: { initialPath?: stri
   }
 
   let activeView: React.ReactNode;
+  if (user.role === "domain_only") {
+    switch (activePath) {
+      case "/dns":
+        activeView = <DnsZonePage />;
+        break;
+      case "/nameservers":
+        activeView = <NameserversPage />;
+        break;
+      case "/settings":
+        activeView = <SettingsPage />;
+        break;
+      default:
+        activeView = <DomainsPage />;
+        break;
+    }
+  } else {
   switch (activePath) {
     case "/website":
       activeView = <WebsitePage />;
@@ -143,6 +162,9 @@ export default function SpaWorkspace({ initialPath = "/" }: { initialPath?: stri
       break;
     case "/dns":
       activeView = <DnsZonePage />;
+      break;
+    case "/nameservers":
+      activeView = <NameserversPage />;
       break;
     case "/ftp":
       activeView = <FtpPage />;
@@ -181,6 +203,7 @@ export default function SpaWorkspace({ initialPath = "/" }: { initialPath?: stri
       activeView = <ToolsView />;
       break;
   }
+  }
 
   return (
     <SpaContext.Provider value={{ activePath, navigate, search, setSearch }}>
@@ -192,7 +215,6 @@ export default function SpaWorkspace({ initialPath = "/" }: { initialPath?: stri
           />
         )}
 
-        {/* aaPanel-style compact white + blue sidebar */}
         <aside
           className={`fixed inset-y-0 left-0 z-40 w-[184px] bg-white border-r border-slate-200/90 flex flex-col transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 shrink-0 ${mobileOpen ? "translate-x-0" : "-translate-x-full"
             }`}
@@ -225,6 +247,32 @@ export default function SpaWorkspace({ initialPath = "/" }: { initialPath?: stri
           </div>
 
           <nav className="flex-1 py-3 px-2.5 space-y-0.5 overflow-y-auto">
+            {user.role === "domain_only" ? (
+              [
+                { href: "/domains", label: "Domains", icon: Globe },
+                { href: "/dns", label: "DNS Zone", icon: Network },
+                { href: "/nameservers", label: "Nameserver", icon: Server },
+              ].map((item) => {
+                const Icon = item.icon;
+                const active = activePath.startsWith(item.href);
+                return (
+                  <button
+                    key={item.href}
+                    type="button"
+                    onClick={() => navigate(item.href)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-all cursor-pointer ${
+                      active
+                        ? "bg-blue-600 text-white shadow-sm shadow-blue-600/25"
+                        : "text-slate-600 hover:bg-blue-50 hover:text-blue-700"
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })
+            ) : (
+              <>
             {sidebarNav.map((item) => {
               const Icon = item.icon;
               const active =
@@ -292,6 +340,8 @@ export default function SpaWorkspace({ initialPath = "/" }: { initialPath?: stri
                     </button>
                   );
                 })}
+              </>
+            )}
               </>
             )}
           </nav>

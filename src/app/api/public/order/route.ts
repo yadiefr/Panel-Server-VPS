@@ -31,6 +31,7 @@ export async function POST(req: Request) {
 
   try {
     const body = (await req.json()) as {
+      mode?: "bundle" | "domain_only";
       domain?: string;
       packageId?: string;
       username?: string;
@@ -44,8 +45,12 @@ export async function POST(req: Request) {
       postalCode?: string;
     };
 
+    const isDomainOnly = body.mode === "domain_only";
     const domain = (body.domain || "").trim().toLowerCase();
-    const username = (body.username || "").trim().toLowerCase();
+    const rawUsername = (body.username || "").trim().toLowerCase();
+    const username = isDomainOnly
+      ? rawUsername || `dom${domain.replace(/[^a-z0-9]/g, "").slice(0, 10) || "user"}`
+      : rawUsername;
     const password = body.password || "";
     const email = (body.email || "").trim().toLowerCase();
     const fullName = (body.fullName || "").trim();
@@ -60,7 +65,7 @@ export async function POST(req: Request) {
     }
     if (!isValidUsername(username)) {
       return NextResponse.json(
-        { error: "Username panel harus diawali huruf kecil, 3-16 karakter (huruf kecil, angka, underscore)." },
+        { error: "Username harus diawali huruf kecil, 3-16 karakter (huruf kecil, angka, underscore)." },
         { status: 400 }
       );
     }
@@ -77,8 +82,10 @@ export async function POST(req: Request) {
       );
     }
 
-    const pkg = HOSTING_PACKAGES.find((p) => p.id === body.packageId);
-    if (!pkg) {
+    const pkg = isDomainOnly
+      ? null
+      : HOSTING_PACKAGES.find((p) => p.id === body.packageId);
+    if (!isDomainOnly && !pkg) {
       return NextResponse.json({ error: "Paket hosting tidak valid." }, { status: 400 });
     }
 
@@ -97,16 +104,20 @@ export async function POST(req: Request) {
       domain,
       Boolean(check.is_premium)
     );
-    const totalPriceIdr = domainSellIdr + pkg.priceIdr;
+    const packageName = isDomainOnly ? "Domain Saja (Tanpa Hosting)" : pkg!.name;
+    const packagePriceIdr = isDomainOnly ? 0 : pkg!.priceIdr;
+    const diskQuotaMb = isDomainOnly ? 0 : pkg!.diskQuotaMb;
+    const totalPriceIdr = domainSellIdr + packagePriceIdr;
 
     const order = createOrder({
+      orderType: isDomainOnly ? "domain_only" : "new_account",
       domain,
       domainCostIdr,
       domainSellIdr,
       isPremium: Boolean(check.is_premium),
-      packageName: pkg.name,
-      diskQuotaMb: pkg.diskQuotaMb,
-      packagePriceIdr: pkg.priceIdr,
+      packageName,
+      diskQuotaMb,
+      packagePriceIdr,
       totalPriceIdr,
       username,
       password,
@@ -120,14 +131,14 @@ export async function POST(req: Request) {
     });
 
     void sendTelegramAlert(
-      `<b>Cloud IF23 — Order Domain Baru!</b>\n` +
+      `<b>Cloud IF23 — Order ${isDomainOnly ? "Domain Saja" : "Domain + Hosting"} Baru!</b>\n` +
         `Order: <code>${order.id}</code>\n` +
         `Domain: <b>${order.domain}</b>\n` +
-        `Paket: ${pkg.label}\n` +
-        `User Panel: <code>${username}</code>\n` +
+        `Paket: ${isDomainOnly ? "Domain Saja (Tanpa Hosting)" : pkg!.label}\n` +
+        `${isDomainOnly ? "" : `User Panel: <code>${username}</code>\n`}` +
         `Nama: ${fullName} (${phone})\n` +
         `Total Tagihan: <b>Rp ${totalPriceIdr.toLocaleString("id-ID")}</b>\n\n` +
-        `Buka menu <b>Reseller</b> di panel admin untuk Approve setelah pembayaran diterima.`
+        `Buka menu <b>Order</b> di panel admin untuk Approve setelah pembayaran diterima.`
     );
 
     let paymentUrl: string | null = null;
@@ -136,7 +147,7 @@ export async function POST(req: Request) {
         const snap = await createSnapTransaction({
           orderId: order.id,
           grossAmount: totalPriceIdr,
-          itemName: `${domain} + ${pkg.label}`,
+          itemName: isDomainOnly ? `${domain} (Domain Saja)` : `${domain} + ${pkg!.label}`,
           customer: { firstName: fullName, email, phone },
           finishUrl: "https://panel.cloudcomputingif23.my.id/login",
         });

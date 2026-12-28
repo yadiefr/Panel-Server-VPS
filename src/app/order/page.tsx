@@ -86,11 +86,17 @@ export default function PublicOrderPage() {
   const [results, setResults] = useState<DomainCheckItem[]>([]);
   const [selectedDomain, setSelectedDomain] = useState<DomainCheckItem | null>(null);
 
-  // Step 2: Package
+  // Step 2: Mode (Domain + Hosting vs Domain Saja) & Package
+  const [orderMode, setOrderMode] = useState<"bundle" | "domain_only">("bundle");
   const [packageId, setPackageId] = useState<string>("developer");
 
   useEffect(() => {
-    const pkg = new URLSearchParams(window.location.search).get("pkg");
+    const params = new URLSearchParams(window.location.search);
+    const mode = params.get("mode");
+    if (mode === "domain" || mode === "domain_only") {
+      setOrderMode("domain_only");
+    }
+    const pkg = params.get("pkg");
     if (pkg && HOSTING_PACKAGES.some((p) => p.id === pkg)) {
       setPackageId(pkg);
     }
@@ -118,7 +124,9 @@ export default function PublicOrderPage() {
     [packageId]
   );
 
-  const totalPriceIdr = (selectedDomain?.sellPriceIdr ?? 0) + selectedPkg.priceIdr;
+  const isDomainOnly = orderMode === "domain_only";
+  const totalPriceIdr =
+    (selectedDomain?.sellPriceIdr ?? 0) + (isDomainOnly ? 0 : selectedPkg.priceIdr);
 
   async function handleCheckDomain(e: React.FormEvent) {
     e.preventDefault();
@@ -167,8 +175,9 @@ export default function PublicOrderPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          mode: orderMode,
           domain: selectedDomain.name,
-          packageId: selectedPkg.id,
+          packageId: isDomainOnly ? undefined : selectedPkg.id,
           username: username.trim().toLowerCase(),
           password,
           email: email.trim(),
@@ -453,18 +462,55 @@ export default function PublicOrderPage() {
                   )}
                 </section>
 
-                {/* Step 2: Hosting Package */}
+                {/* Step 2: Mode & Hosting Package */}
                 <section className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs">
-                  <div className="flex items-center gap-2.5 mb-4">
-                    <span className="w-7 h-7 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center">
-                      2
-                    </span>
-                    <h2 className="text-base font-bold text-slate-900 flex items-center gap-1.5">
-                      <Server className="w-4.5 h-4.5 text-blue-600" />
-                      Pilih Paket Hosting
-                    </h2>
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-7 h-7 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center">
+                        2
+                      </span>
+                      <h2 className="text-base font-bold text-slate-900 flex items-center gap-1.5">
+                        <Server className="w-4.5 h-4.5 text-blue-600" />
+                        Pilih Jenis Pembelian
+                      </h2>
+                    </div>
+
+                    <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setOrderMode("bundle")}
+                        className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                          !isDomainOnly
+                            ? "bg-blue-600 text-white shadow-xs"
+                            : "text-slate-600 hover:text-blue-600"
+                        }`}
+                      >
+                        Domain + Hosting
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOrderMode("domain_only")}
+                        className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                          isDomainOnly
+                            ? "bg-blue-600 text-white shadow-xs"
+                            : "text-slate-600 hover:text-blue-600"
+                        }`}
+                      >
+                        Domain Saja
+                      </button>
+                    </div>
                   </div>
 
+                  {isDomainOnly ? (
+                    <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-blue-900 leading-relaxed">
+                      <div className="font-bold text-sm text-blue-800 flex items-center gap-1.5 mb-1">
+                        <Globe className="w-4 h-4 text-blue-600" />
+                        Registrasi Domain Saja (Tanpa Paket Hosting)
+                      </div>
+                      Anda hanya membayar biaya registrasi domain 1 tahun. Domain otomatis menggunakan{" "}
+                      <strong>nameserver default Cloudflare</strong> sehingga mudah diarahkan ke server mana pun.
+                    </div>
+                  ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {HOSTING_PACKAGES.map((pkg) => {
                       const active = packageId === pkg.id;
@@ -499,6 +545,7 @@ export default function PublicOrderPage() {
                       );
                     })}
                   </div>
+                  )}
                 </section>
 
                 {/* Step 3: Form Data */}
@@ -513,7 +560,9 @@ export default function PublicOrderPage() {
                     </span>
                     <h2 className="text-base font-bold text-slate-900 flex items-center gap-1.5">
                       <User className="w-4.5 h-4.5 text-blue-600" />
-                      Data Akun Panel &amp; Pemilik Domain
+                      {isDomainOnly
+                        ? "Data Akun Domain & Pemilik"
+                        : "Data Akun Panel & Pemilik Domain"}
                     </h2>
                   </div>
 
@@ -521,7 +570,7 @@ export default function PublicOrderPage() {
                     <div>
                       <div className="flex items-center justify-between mb-1">
                         <label className="text-xs font-semibold text-slate-700">
-                          Username Panel *
+                          {isDomainOnly ? "Username Akun Domain *" : "Username Panel *"}
                         </label>
                         <span className="text-[11px] text-slate-400">{username.length}/16</span>
                       </div>
@@ -556,7 +605,7 @@ export default function PublicOrderPage() {
 
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Password Panel *
+                        {isDomainOnly ? "Password Akun Domain *" : "Password Panel *"}
                       </label>
                       <input
                         type="password"
@@ -717,6 +766,7 @@ export default function PublicOrderPage() {
                     </div>
                   </div>
 
+                  {!isDomainOnly && (
                   <div className="flex items-start justify-between gap-3 pt-3 border-t border-slate-100">
                     <div>
                       <div className="font-semibold text-slate-800">Paket Hosting</div>
@@ -728,6 +778,7 @@ export default function PublicOrderPage() {
                       {formatRp(selectedPkg.priceIdr)}
                     </div>
                   </div>
+                  )}
 
                   <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-200">
                     <div className="font-bold text-slate-900">Total Tagihan</div>

@@ -5,6 +5,9 @@ import { addCronJob, deleteCronJob, listCronJobs } from "@/lib/hestia";
 export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (session.role === "domain_only") {
+    return NextResponse.json({ error: "Fitur hosting tidak tersedia untuk akun Domain Saja." }, { status: 403 });
+  }
   try {
     const jobs = await listCronJobs(session.username);
     return NextResponse.json({ jobs });
@@ -17,6 +20,9 @@ export async function GET() {
 export async function POST(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (session.role === "domain_only") {
+    return NextResponse.json({ error: "Fitur hosting tidak tersedia untuk akun Domain Saja." }, { status: 403 });
+  }
   try {
     const body = (await req.json()) as {
       minute?: string;
@@ -51,6 +57,9 @@ export async function POST(req: Request) {
 export async function DELETE(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (session.role === "domain_only") {
+    return NextResponse.json({ error: "Fitur hosting tidak tersedia untuk akun Domain Saja." }, { status: 403 });
+  }
   try {
     const { id } = (await req.json()) as { id?: string };
     if (!id) {

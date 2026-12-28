@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
+import { getDomainOnlyUserDomains } from "@/lib/domain-users";
 import {
   createZoneDnsRecord,
   deleteZoneDnsRecord,
@@ -15,6 +16,11 @@ async function verifyDomainOwnership(
   domain: string
 ): Promise<boolean> {
   if (role === "admin") return true;
+  if (role === "domain_only") {
+    return getDomainOnlyUserDomains(username).some(
+      (d) => d.toLowerCase() === domain.toLowerCase()
+    );
+  }
   const userDomains = await listWebDomains(username);
   return userDomains.some((d) => d.domain.toLowerCase() === domain.toLowerCase());
 }
@@ -24,7 +30,10 @@ export async function GET(req: Request) {
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
-    const userDomains = await listWebDomains(session.username);
+    const userDomains =
+      session.role === "domain_only"
+        ? getDomainOnlyUserDomains(session.username).map((domain) => ({ domain }))
+        : await listWebDomains(session.username);
     const { searchParams } = new URL(req.url);
     const requested = (searchParams.get("domain") || "").trim().toLowerCase();
     const targetDomain = requested || userDomains[0]?.domain || "";

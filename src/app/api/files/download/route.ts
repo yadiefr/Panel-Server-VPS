@@ -6,6 +6,9 @@ import { normalizeUserPath, sftpReadFile, withSftp } from "@/lib/ssh";
 export async function GET(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (session.role === "domain_only") {
+    return NextResponse.json({ error: "File Manager tidak tersedia untuk akun Domain Saja." }, { status: 403 });
+  }
 
   const password = await getSshPasswordFromCookie();
   if (!password) {

@@ -739,3 +739,266 @@ export async function deleteZoneDnsRecord(
     { method: "DELETE" }
   );
 }
+
+async function findMatchingZone(
+  hostname: string,
+  token: string
+): Promise<CfZone | null> {
+  const parts = hostname.toLowerCase().split(".").filter(Boolean);
+  for (let i = 0; i <= parts.length - 2; i++) {
+    const candidate = parts.slice(i).join(".");
+    const res = await cfFetch<CfZone[]>(
+      `/zones?name=${encodeURIComponent(candidate)}`,
+      token
+    );
+    if (res.result?.length) {
+      return res.result[0];
+    }
+  }
+  return null;
+}
+
+export async function provisionNodeProxyOnCloudflare(
+  rawHostname: string,
+  port: number
+): Promise<CloudflareProvisionResult> {
+  const hostname = rawHostname.trim().toLowerCase();
+  const { token, accountId, tunnelId } = getConfig();
+
+  if (!token || !accountId || !tunnelId) {
+    return { configured: false, ok: false };
+  }
+  if (PROTECTED_DOMAINS.has(hostname)) {
+    return {
+      configured: true,
+      ok: false,
+      warning: `Hostname sistem "${hostname}" dilindungi dan tidak dapat dipakai untuk proyek Node.js.`,
+    };
+  }
+
+  try {
+    const zone = await findMatchingZone(hostname, token);
+    if (!zone) {
+      return {
+        configured: true,
+        ok: false,
+        warning: `Zone Cloudflare untuk "${hostname}" belum ditemukan. Pastikan domain sudah terdaftar di Cloudflare.`,
+      };
+    }
+
+    const serviceUrl = `http://127.0.0.1:${port}`;
+    const current = await cfFetch<CfTunnelConfig>(
+      `/accounts/${accountId}/cfd_tunnel/${tunnelId}/configurations`,
+      token
+    );
+    const existingIngress = current.result?.config?.ingress || [];
+    const nonCatchAll = existingIngress.filter((r) => Boolean(r.hostname));
+    const catchAll = existingIngress.find((r) => !r.hostname) || {
+      service: "http_status:404",
+    };
+
+    const existingIdx = nonCatchAll.findIndex(
+      (r) => r.hostname?.toLowerCase() === hostname && !r.path
+    );
+    if (existingIdx >= 0) {
+      nonCatchAll[existingIdx] = { hostname, service: serviceUrl };
+    } else {
+      nonCatchAll.unshift({ hostname, service: serviceUrl });
+    }
+
+    await cfFetch(
+      `/accounts/${accountId}/cfd_tunnel/${tunnelId}/configurations`,
+      token,
+      {
+        method: "PUT",
+        body: JSON.stringify({
+          config: {
+            ...(current.result?.config || {}),
+            ingress: [...nonCatchAll, catchAll],
+          },
+        }),
+      }
+    );
+
+    const cnameTarget = `${tunnelId}.cfargotunnel.com`;
+    await ensureDnsCname(zone.id, hostname, cnameTarget, token);
+
+    return {
+      configured: true,
+      ok: true,
+      zoneId: zone.id,
+      zoneStatus: zone.status,
+      tunnelUpdated: true,
+      dnsUpdated: true,
+    };
+  } catch (err) {
+    return {
+      configured: true,
+      ok: false,
+      warning:
+        err instanceof Error
+          ? err.message
+          : "Gagal menghubungkan domain Node.js ke Cloudflare Tunnel.",
+    };
+  }
+}
+
+export async function removeNodeProxyFromCloudflare(
+  rawHostname: string
+): Promise<CloudflareDeprovisionResult> {
+  const hostname = rawHostname.trim().toLowerCase();
+  const { token, accountId, tunnelId } = getConfig();
+
+  if (!token || !accountId || !tunnelId) {
+    return { domain: hostname, configured: false, ok: false };
+  }
+  if (PROTECTED_DOMAINS.has(hostname)) {
+    return { domain: hostname, configured: true, ok: false };
+  }
+
+  let tunnelRemoved = false;
+  try {
+    const current = await cfFetch<CfTunnelConfig>(
+      `/accounts/${accountId}/cfd_tunnel/${tunnelId}/configurations`,
+      token
+    );
+    const existingIngress = current.result?.config?.ingress || [];
+    const filtered = existingIngress.filter(
+      (r) => !r.hostname || r.hostname.toLowerCase() !== hostname
+    );
+    if (filtered.length !== existingIngress.length) {
+      await cfFetch(
+        `/accounts/${accountId}/cfd_tunnel/${tunnelId}/configurations`,
+        token,
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            config: {
+              ...(current.result?.config || {}),
+              ingress: filtered,
+            },
+          }),
+        }
+      );
+      tunnelRemoved = true;
+    }
+
+    const zone = await findMatchingZone(hostname, token);
+    if (zone) {
+      const dnsRes = await cfFetch<CfDnsRecord[]>(
+        `/zones/${zone.id}/dns_records?name=${encodeURIComponent(hostname)}`,
+        token
+      );
+      for (const rec of dnsRes.result || []) {
+        if (rec.id && rec.type === "CNAME") {
+          await cfFetch(`/zones/${zone.id}/dns_records/${rec.id}`, token, {
+            method: "DELETE",
+          });
+        }
+      }
+    }
+
+    return {
+      domain: hostname,
+      configured: true,
+      ok: true,
+      tunnelRemoved,
+    };
+  } catch (err) {
+    return {
+      domain: hostname,
+      configured: true,
+      ok: false,
+      tunnelRemoved,
+      warning:
+        err instanceof Error
+          ? err.message
+          : "Gagal menghapus route Cloudflare Tunnel.",
+    };
+  }
+}
+
+export async function provisionCustomProxyOnCloudflare(
+  rawHostname: string,
+  rawTargetUrl: string
+): Promise<CloudflareProvisionResult> {
+  const hostname = rawHostname.trim().toLowerCase();
+  const targetUrl = rawTargetUrl.trim();
+  const { token, accountId, tunnelId } = getConfig();
+
+  if (!token || !accountId || !tunnelId) {
+    return { configured: false, ok: false };
+  }
+  if (PROTECTED_DOMAINS.has(hostname)) {
+    return {
+      configured: true,
+      ok: false,
+      warning: `Hostname sistem "${hostname}" dilindungi dan tidak dapat dipakai untuk proxy.`,
+    };
+  }
+
+  try {
+    const zone = await findMatchingZone(hostname, token);
+    if (!zone) {
+      return {
+        configured: true,
+        ok: false,
+        warning: `Zone Cloudflare untuk "${hostname}" belum ditemukan.`,
+      };
+    }
+
+    const current = await cfFetch<CfTunnelConfig>(
+      `/accounts/${accountId}/cfd_tunnel/${tunnelId}/configurations`,
+      token
+    );
+    const existingIngress = current.result?.config?.ingress || [];
+    const nonCatchAll = existingIngress.filter((r) => Boolean(r.hostname));
+    const catchAll = existingIngress.find((r) => !r.hostname) || {
+      service: "http_status:404",
+    };
+
+    const existingIdx = nonCatchAll.findIndex(
+      (r) => r.hostname?.toLowerCase() === hostname && !r.path
+    );
+    if (existingIdx >= 0) {
+      nonCatchAll[existingIdx] = { hostname, service: targetUrl };
+    } else {
+      nonCatchAll.unshift({ hostname, service: targetUrl });
+    }
+
+    await cfFetch(
+      `/accounts/${accountId}/cfd_tunnel/${tunnelId}/configurations`,
+      token,
+      {
+        method: "PUT",
+        body: JSON.stringify({
+          config: {
+            ...(current.result?.config || {}),
+            ingress: [...nonCatchAll, catchAll],
+          },
+        }),
+      }
+    );
+
+    const cnameTarget = `${tunnelId}.cfargotunnel.com`;
+    await ensureDnsCname(zone.id, hostname, cnameTarget, token);
+
+    return {
+      configured: true,
+      ok: true,
+      zoneId: zone.id,
+      zoneStatus: zone.status,
+      tunnelUpdated: true,
+      dnsUpdated: true,
+    };
+  } catch (err) {
+    return {
+      configured: true,
+      ok: false,
+      warning:
+        err instanceof Error
+          ? err.message
+          : "Gagal menambahkan proxy rule di Cloudflare Tunnel.",
+    };
+  }
+}

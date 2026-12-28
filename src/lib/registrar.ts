@@ -246,3 +246,37 @@ export async function renewResellerDomain(
   );
   return json.data;
 }
+
+export async function updateResellerDomainNameservers(
+  name: string,
+  nameservers: string[]
+): Promise<{ domain: string; nameservers: string[] }> {
+  const cleanDomain = name.trim().toLowerCase();
+  const cleanNs = nameservers
+    .map((ns) => ns.trim().toLowerCase().replace(/\.+$/, ""))
+    .filter(Boolean);
+
+  if (cleanNs.length < 2 || cleanNs.length > 4) {
+    throw new Error("Nameserver harus berjumlah 2 sampai 4 alamat.");
+  }
+
+  const nsRegex = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+  for (const ns of cleanNs) {
+    if (!nsRegex.test(ns)) {
+      throw new Error(`Format nameserver tidak valid: "${ns}"`);
+    }
+  }
+
+  const json = await registrarFetch<{ data?: { nameservers?: string[] } }>(
+    `/domains/${encodeURIComponent(cleanDomain)}/nameservers`,
+    {
+      method: "PUT",
+      body: JSON.stringify({ nameservers: cleanNs }),
+    }
+  );
+
+  return {
+    domain: cleanDomain,
+    nameservers: json.data?.nameservers || cleanNs,
+  };
+}

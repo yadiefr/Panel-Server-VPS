@@ -4,7 +4,7 @@ import crypto from "crypto";
 import { decryptValue, encryptValue } from "./auth";
 
 export type OrderStatus = "pending" | "completed" | "rejected" | "failed";
-export type OrderType = "new_account" | "addon_domain" | "renew_domain";
+export type OrderType = "new_account" | "addon_domain" | "renew_domain" | "domain_only";
 
 export interface HostingOrder {
   id: string;

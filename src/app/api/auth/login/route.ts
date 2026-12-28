@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { safeStringEqual, setSessionCookie, setSshPasswordCookie } from "@/lib/auth";
 import { isDemoMode, verifyClientCredentials } from "@/lib/hestia";
+import { verifyDomainOnlyCredentials } from "@/lib/domain-users";
 import { verifyPendingOrderCredentials } from "@/lib/orders";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -41,6 +42,21 @@ export async function POST(req: Request) {
 
     const validClient = await verifyClientCredentials(user, pass);
     if (!validClient) {
+      // Check domain-only user accounts (can only manage Domains, DNS Zone, Nameserver)
+      const domainUser = verifyDomainOnlyCredentials(user, pass);
+      if (domainUser) {
+        const sessionUser = {
+          username: domainUser.username,
+          role: "domain_only" as const,
+          email: domainUser.email,
+        };
+        await setSessionCookie(sessionUser);
+        return NextResponse.json({
+          user: sessionUser,
+          demoMode: isDemoMode(),
+        });
+      }
+
       // Check if user has a registered order awaiting approval (or failed/rejected)
       const order = verifyPendingOrderCredentials(user, pass);
       if (!order) {
