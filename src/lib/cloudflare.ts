@@ -847,7 +847,7 @@ export async function removeNodeProxyFromCloudflare(
   rawHostname: string
 ): Promise<CloudflareDeprovisionResult> {
   const hostname = rawHostname.trim().toLowerCase();
-  const { token, accountId, tunnelId } = getConfig();
+  const { token, accountId, tunnelId, originUrl } = getConfig();
 
   if (!token || !accountId || !tunnelId) {
     return { domain: hostname, configured: false, ok: false };
@@ -858,15 +858,22 @@ export async function removeNodeProxyFromCloudflare(
 
   let tunnelRemoved = false;
   try {
+    // Restore tunnel ingress back to default hosting origin instead of deleting the domain DNS/CNAME
     const current = await cfFetch<CfTunnelConfig>(
       `/accounts/${accountId}/cfd_tunnel/${tunnelId}/configurations`,
       token
     );
     const existingIngress = current.result?.config?.ingress || [];
-    const filtered = existingIngress.filter(
-      (r) => !r.hostname || r.hostname.toLowerCase() !== hostname
+    const nonCatchAll = existingIngress.filter((r) => Boolean(r.hostname));
+    const catchAll = existingIngress.find((r) => !r.hostname) || {
+      service: "http_status:404",
+    };
+
+    const existingIdx = nonCatchAll.findIndex(
+      (r) => r.hostname?.toLowerCase() === hostname && !r.path
     );
-    if (filtered.length !== existingIngress.length) {
+    if (existingIdx >= 0) {
+      nonCatchAll[existingIdx] = { hostname, service: originUrl };
       await cfFetch(
         `/accounts/${accountId}/cfd_tunnel/${tunnelId}/configurations`,
         token,
@@ -875,27 +882,12 @@ export async function removeNodeProxyFromCloudflare(
           body: JSON.stringify({
             config: {
               ...(current.result?.config || {}),
-              ingress: filtered,
+              ingress: [...nonCatchAll, catchAll],
             },
           }),
         }
       );
       tunnelRemoved = true;
-    }
-
-    const zone = await findMatchingZone(hostname, token);
-    if (zone) {
-      const dnsRes = await cfFetch<CfDnsRecord[]>(
-        `/zones/${zone.id}/dns_records?name=${encodeURIComponent(hostname)}`,
-        token
-      );
-      for (const rec of dnsRes.result || []) {
-        if (rec.id && rec.type === "CNAME") {
-          await cfFetch(`/zones/${zone.id}/dns_records/${rec.id}`, token, {
-            method: "DELETE",
-          });
-        }
-      }
     }
 
     return {
@@ -913,7 +905,7 @@ export async function removeNodeProxyFromCloudflare(
       warning:
         err instanceof Error
           ? err.message
-          : "Gagal menghapus route Cloudflare Tunnel.",
+          : "Gagal mengembalikan route Cloudflare Tunnel ke hosting.",
     };
   }
 }
