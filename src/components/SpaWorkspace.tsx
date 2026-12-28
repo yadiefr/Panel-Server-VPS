@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { SpaContext } from "@/components/SpaContext";
+import ThemeToggle from "@/components/ThemeToggle";
 import { clearClientCache, getCached, setCached } from "@/lib/client-cache";
 import type { SessionUser } from "@/lib/types";
 import ToolsView from "@/components/ToolsView";
@@ -193,9 +194,8 @@ export default function SpaWorkspace({ initialPath = "/" }: { initialPath?: stri
 
         {/* aaPanel-style compact white + blue sidebar */}
         <aside
-          className={`fixed inset-y-0 left-0 z-40 w-[184px] bg-white border-r border-slate-200/90 flex flex-col transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 shrink-0 ${
-            mobileOpen ? "translate-x-0" : "-translate-x-full"
-          }`}
+          className={`fixed inset-y-0 left-0 z-40 w-[184px] bg-white border-r border-slate-200/90 flex flex-col transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 shrink-0 ${mobileOpen ? "translate-x-0" : "-translate-x-full"
+            }`}
         >
           <div className="h-14 px-3.5 flex items-center justify-between border-b border-slate-100">
             <button
@@ -236,11 +236,10 @@ export default function SpaWorkspace({ initialPath = "/" }: { initialPath?: stri
                   key={item.href}
                   type="button"
                   onClick={() => navigate(item.href)}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-all cursor-pointer ${
-                    active
-                      ? "bg-blue-600 text-white shadow-sm shadow-blue-600/25"
-                      : "text-slate-600 hover:bg-blue-50 hover:text-blue-700"
-                  }`}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-all cursor-pointer ${active
+                    ? "bg-blue-600 text-white shadow-sm shadow-blue-600/25"
+                    : "text-slate-600 hover:bg-blue-50 hover:text-blue-700"
+                    }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
                   <span>{item.label}</span>
@@ -259,11 +258,10 @@ export default function SpaWorkspace({ initialPath = "/" }: { initialPath?: stri
                   key={item.href}
                   type="button"
                   onClick={() => navigate(item.href)}
-                  className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-[12px] font-medium transition-all cursor-pointer ${
-                    active
-                      ? "bg-blue-600 text-white shadow-sm shadow-blue-600/25"
-                      : "text-slate-600 hover:bg-blue-50 hover:text-blue-700"
-                  }`}
+                  className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-[12px] font-medium transition-all cursor-pointer ${active
+                    ? "bg-blue-600 text-white shadow-sm shadow-blue-600/25"
+                    : "text-slate-600 hover:bg-blue-50 hover:text-blue-700"
+                    }`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
                   <span>{item.label}</span>
@@ -284,11 +282,10 @@ export default function SpaWorkspace({ initialPath = "/" }: { initialPath?: stri
                       key={item.href}
                       type="button"
                       onClick={() => navigate(item.href)}
-                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-[12px] font-medium transition-all cursor-pointer ${
-                        active
-                          ? "bg-blue-600 text-white shadow-sm shadow-blue-600/25"
-                          : "text-slate-600 hover:bg-blue-50 hover:text-blue-700"
-                      }`}
+                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-[12px] font-medium transition-all cursor-pointer ${active
+                        ? "bg-blue-600 text-white shadow-sm shadow-blue-600/25"
+                        : "text-slate-600 hover:bg-blue-50 hover:text-blue-700"
+                        }`}
                     >
                       <Icon className="w-3.5 h-3.5 shrink-0" />
                       <span>{item.label}</span>
@@ -303,11 +300,10 @@ export default function SpaWorkspace({ initialPath = "/" }: { initialPath?: stri
             <button
               type="button"
               onClick={() => navigate("/settings")}
-              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${
-                activePath.startsWith("/settings")
-                  ? "bg-blue-600 text-white"
-                  : "text-slate-600 hover:bg-blue-50 hover:text-blue-700"
-              }`}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${activePath.startsWith("/settings")
+                ? "bg-blue-600 text-white"
+                : "text-slate-600 hover:bg-blue-50 hover:text-blue-700"
+                }`}
             >
               <Settings className="w-4 h-4 shrink-0" />
               <span>Settings</span>
@@ -350,21 +346,7 @@ export default function SpaWorkspace({ initialPath = "/" }: { initialPath?: stri
             </div>
 
             <div className="flex items-center gap-3 shrink-0">
-              <span
-                className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
-                  demoMode
-                    ? "bg-amber-50 text-amber-700 border-amber-200"
-                    : "bg-blue-50 text-blue-700 border-blue-200"
-                }`}
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    demoMode ? "bg-amber-500" : "bg-blue-600"
-                  }`}
-                />
-                {demoMode ? "Demo Mode" : "Online"}
-              </span>
-
+              <ThemeToggle />
               <div className="flex items-center gap-2.5 pl-2 border-l border-slate-200">
                 <div className="w-8 h-8 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center uppercase shadow-sm">
                   {user.username.slice(0, 1)}
