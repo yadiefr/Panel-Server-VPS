@@ -61,7 +61,6 @@ const toolsNav = [
 
 const adminNav = [
   { href: "/reseller", label: "Order", icon: ShoppingBag },
-  { href: "/admin", label: "Clients", icon: Users },
 ];
 
 export default function SpaWorkspace({ initialPath = "/" }: { initialPath?: string }) {

@@ -108,7 +108,6 @@ export default function AdminPage() {
       if (list[0]) setAssignUser((prev) => prev || list[0].username);
     }
     setLoading(false);
-    void loadMonitoring();
   }
 
   useEffect(() => {
@@ -695,82 +694,6 @@ export default function AdminPage() {
         </div>
       )}
 
-      {monitoring && (
-        <section className="bg-white rounded-xl border border-slate-200 p-5 mb-6 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-            <h2 className="text-sm font-bold text-slate-700 flex items-center gap-2">
-              <Activity className="w-4 h-4 text-[#ff6c2c]" />
-              Monitoring Server Real-Time
-            </h2>
-            <div className="flex items-center gap-3 text-xs text-slate-500">
-              <span>
-                Uptime: <strong>{Math.floor(monitoring.uptimeSeconds / 3600)}j {Math.floor((monitoring.uptimeSeconds % 3600) / 60)}m</strong>
-              </span>
-              <span>
-                Load: <strong>{monitoring.loadAvg.join(" / ")}</strong> ({monitoring.cpus} vCPU)
-              </span>
-              <button
-                type="button"
-                onClick={loadMonitoring}
-                disabled={loadingMon}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium cursor-pointer"
-              >
-                <RefreshCw className={`w-3 h-3 ${loadingMon ? "animate-spin" : ""}`} /> Refresh
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-            <div className="space-y-1">
-              <div className="flex justify-between text-xs">
-                <span className="font-semibold text-slate-700">RAM</span>
-                <span className="text-slate-500">
-                  {monitoring.memory.usedGb} GB / {monitoring.memory.totalGb} GB ({monitoring.memory.percent}%)
-                </span>
-              </div>
-              <div className="h-2 bg-slate-200 rounded-full overflow-hidden">
-                <div
-                  className={`h-full rounded-full ${monitoring.memory.percent >= 85 ? "bg-red-500" : monitoring.memory.percent >= 65 ? "bg-amber-500" : "bg-emerald-500"}`}
-                  style={{ width: `${monitoring.memory.percent}%` }}
-                />
-              </div>
-            </div>
-            <div className="space-y-1">
-              <div className="flex justify-between text-xs">
-                <span className="font-semibold text-slate-700">Disk /</span>
-                <span className="text-slate-500">
-                  {monitoring.disk.usedGb} GB / {monitoring.disk.totalGb} GB ({monitoring.disk.percent}%)
-                </span>
-              </div>
-              <div className="h-2 bg-slate-200 rounded-full overflow-hidden">
-                <div
-                  className={`h-full rounded-full ${monitoring.disk.percent >= 85 ? "bg-red-500" : monitoring.disk.percent >= 65 ? "bg-amber-500" : "bg-sky-500"}`}
-                  style={{ width: `${monitoring.disk.percent}%` }}
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {monitoring.services.map((svc) => (
-              <span
-                key={svc.name}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${
-                  svc.active
-                    ? "bg-emerald-50 border-emerald-200 text-emerald-700"
-                    : "bg-red-50 border-red-200 text-red-700"
-                }`}
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${svc.active ? "bg-emerald-500" : "bg-red-500"}`}
-                />
-                {svc.name}
-              </span>
-            ))}
-          </div>
-        </section>
-      )}
-
       <section className="bg-white rounded-xl border border-slate-200 p-5 mb-6 shadow-xs">
         <h2 className="text-sm font-bold text-slate-700 mb-3">Buat Akun Klien Baru</h2>
         <form onSubmit={handleAdd} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
@@ -839,7 +762,7 @@ export default function AdminPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="md:col-span-3 h-10 inline-flex items-center justify-center gap-1.5 px-4 rounded-lg bg-[#ff6c2c] hover:bg-[#e85a1c] text-white text-sm font-semibold disabled:opacity-60 cursor-pointer"
+            className="md:col-span-3 h-10 inline-flex items-center justify-center gap-1.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-60 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             {submitting ? "Membuat..." : "Buat Akun"}
@@ -848,56 +771,6 @@ export default function AdminPage() {
         <p className="text-xs text-slate-500 mt-2.5">
           Isi domain agar otomatis terdaftar di akun klien tersebut. Setelah itu, arahkan Public Hostname domain di Cloudflare Tunnel ke <code className="bg-slate-100 px-1 rounded">http://192.168.10.87:80</code>.
         </p>
-      </section>
-
-      <section className="bg-white rounded-xl border border-slate-200 p-5 mb-6 shadow-xs">
-        <h2 className="text-sm font-bold text-slate-700 mb-3 flex items-center gap-2">
-          <Globe className="w-4 h-4 text-[#ff6c2c]" />
-          Tambah Domain ke Klien yang Sudah Ada
-        </h2>
-        <form onSubmit={handleAssignDomain} className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <select
-            required
-            value={assignUser}
-            onChange={(e) => setAssignUser(e.target.value)}
-            className="md:col-span-3 px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white"
-          >
-            {accounts.length === 0 ? (
-              <option value="">Belum ada klien</option>
-            ) : (
-              accounts.map((a) => (
-                <option key={a.username} value={a.username}>
-                  {a.username}
-                </option>
-              ))
-            )}
-          </select>
-          <input
-            type="text"
-            required
-            value={assignDomain}
-            onChange={(e) => setAssignDomain(e.target.value)}
-            placeholder="domain klien (mis. tokoklien.com)"
-            className="md:col-span-4 px-3 py-2 text-sm rounded-lg border border-slate-300"
-          />
-          <select
-            value={assignPhp}
-            onChange={(e) => setAssignPhp(e.target.value)}
-            className="md:col-span-2 px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white"
-          >
-            <option value="8.2">PHP 8.2</option>
-            <option value="8.3">PHP 8.3</option>
-            <option value="8.4">PHP 8.4</option>
-          </select>
-          <button
-            type="submit"
-            disabled={assigning || accounts.length === 0}
-            className="md:col-span-3 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#1b2434] hover:bg-[#27344b] text-white text-sm font-semibold disabled:opacity-60 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            {assigning ? "Menambahkan..." : "Tambah ke Klien"}
-          </button>
-        </form>
       </section>
 
       <section className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">

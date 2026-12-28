@@ -55,7 +55,6 @@ export const toolsNav = [
 
 export const adminNav = [
   { href: "/reseller", label: "Order", icon: ShoppingBag },
-  { href: "/admin", label: "Clients", icon: Users },
 ];
 
 export default function PanelShell({
