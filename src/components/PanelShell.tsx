@@ -10,7 +10,6 @@ import {
   FolderOpen,
   GitBranch,
   Globe,
-  HardDrive,
   Home,
   LayoutGrid,
   LogOut,
@@ -50,7 +49,6 @@ export const primaryNav = [
 export const toolsNav = [
   { href: "/dns", label: "DNS Zone", icon: Network },
   { href: "/nameservers", label: "Nameserver", icon: Server },
-  { href: "/ftp", label: "FTP", icon: HardDrive },
   { href: "/git", label: "Git™", icon: GitBranch },
   { href: "/cron", label: "Cron", icon: Clock },
   { href: "/backups", label: "Backups", icon: Archive },

@@ -9,7 +9,6 @@ import {
   FolderOpen,
   GitBranch,
   Globe,
-  HardDrive,
   Home,
   LayoutGrid,
   LogOut,
@@ -30,7 +29,6 @@ import type { SessionUser } from "@/lib/types";
 import ToolsView from "@/components/ToolsView";
 import WebsitePage from "@/app/website/page";
 import DomainsPage from "@/app/domains/page";
-import FtpPage from "@/app/ftp/page";
 import DnsZonePage from "@/app/dns/page";
 import NameserversPage from "@/app/nameservers/page";
 import DatabasesPage from "@/app/databases/page";
@@ -57,7 +55,6 @@ const sidebarNav = [
 const toolsNav = [
   { href: "/dns", label: "DNS Zone", icon: Network },
   { href: "/nameservers", label: "Nameserver", icon: Server },
-  { href: "/ftp", label: "FTP", icon: HardDrive },
   { href: "/git", label: "Git™", icon: GitBranch },
   { href: "/cron", label: "Cron", icon: Clock },
   { href: "/backups", label: "Backups", icon: Archive },
@@ -165,9 +162,6 @@ export default function SpaWorkspace({ initialPath = "/" }: { initialPath?: stri
       break;
     case "/nameservers":
       activeView = <NameserversPage />;
-      break;
-    case "/ftp":
-      activeView = <FtpPage />;
       break;
     case "/databases":
       activeView = <DatabasesPage />;
