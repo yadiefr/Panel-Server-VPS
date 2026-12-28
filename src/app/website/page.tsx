@@ -248,7 +248,13 @@ export default function WebsitePage() {
                             Active
                           </span>
                         ) : (
-                          <span className="text-slate-400">Off</span>
+                          <span
+                            title="HTTPS/SSL ditangani oleh Cloudflare Edge / Tunnel"
+                            className="inline-flex items-center gap-1 text-blue-600 font-medium"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            Edge SSL
+                          </span>
                         )}
                       </td>
                       <td className="py-3 px-4 text-slate-500 font-mono text-[11px]">
